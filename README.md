@@ -4,6 +4,16 @@ People use an app and say, in their own words, what should be different. An AI m
 
 There is no project, release, test environment or migration to wait for. The wishes are the source code. Everything else can be built again from them.
 
+## What it looks like
+
+The AI built **Customer problems** and **Meeting rooms** from one short request each. The people and records are made up.
+
+| | |
+|---|---|
+| ![Customer problems: how many are open and late, and a list with who works on each, how urgent it is and when it is due](docs/screenshots/customer-problems.png)<br>Customer problems | ![Meeting rooms: the bookings of two rooms in a week, by hour](docs/screenshots/meeting-rooms.png)<br>Meeting rooms |
+| ![The same list of customer problems in dark mode](docs/screenshots/customer-problems-dark.png)<br>Dark mode follows the device | ![Expenses: a form to send one, and a list where a manager approves or rejects them](docs/screenshots/expenses.png)<br>Expenses, the example the AI learns from |
+| ![A new app asks what it should do and shows three ideas](docs/screenshots/new-app.png)<br>A new app, before the first wish | ![Manage: a wish with what it changes in who may do what, and buttons to try, share or decline it](docs/screenshots/manage.png)<br>An owner decides what everyone gets |
+
 ## Run it
 
 You need Docker with Compose. Write a file `.env`:
