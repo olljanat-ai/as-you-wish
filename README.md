@@ -32,6 +32,8 @@ Open the sign-in link in the log and say what the app should do. Invite people u
 
 [docs/container.md](docs/container.md) says how to set up each of these.
 
+[docs/versions.md](docs/versions.md) says where the changes of each person are stored, and how the app changes while people use it.
+
 ## Develop the framework
 
 You need Node 22.13 or newer and a PostgreSQL for the tests. They start real servers and real browsers; only the AI and the company's sign-in are stand-ins.
