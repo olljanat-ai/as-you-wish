@@ -6,16 +6,24 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/shell.css">
 <script type="module" src="/shell.js"></script>
-<body class="grid h-dvh grid-rows-[minmax(0,1fr)_auto] bg-back text-text">
-<main id="stage" class="relative overflow-hidden"></main>
-<footer class="grid gap-2 border-t border-line bg-soft px-3 py-2.5">
-  <div id="news" class="flex flex-wrap items-center gap-x-3 gap-y-1.5"><p id="said" role="status" class="max-h-[30dvh] overflow-auto wrap-anywhere"></p><span id="timer" aria-hidden="true" class="text-dim tabular-nums empty:hidden"></span><span id="actions" class="flex flex-wrap gap-1.5"></span></div>
-  <form id="ask" class="flex flex-wrap items-end gap-2">
-    <textarea id="request" class="field-sizing-content max-h-[40dvh] min-w-0 flex-[1_1_8rem] resize-none" rows="1" required maxlength="20000" aria-label="What should be different?" placeholder="What should be different?" aria-describedby="hint"></textarea>
-    <button class="border-key bg-key text-on-key">Send</button>
-    <button type="button" id="manage">Manage</button>
-    <small id="hint" class="flex-[1_0_100%] text-dim">The AI reads what you write here, but never what is stored in the app.</small>
-  </form>
+<body class="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] bg-back text-sm text-text">
+<header id="bar" hidden class="flex items-center gap-3 border-b border-line bg-panel px-4 py-2">
+  <span id="logo" aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-lg bg-key font-bold text-on-key uppercase"></span>
+  <strong id="name" class="min-w-0 truncate text-base font-semibold tracking-tight"></strong>
+  <span id="own" hidden class="badge badge-key shrink-0">Your version</span>
+  <button type="button" id="manage" class="btn btn-quiet ml-auto max-w-1/2 shrink-0 px-2 py-1"></button>
+</header>
+<main id="stage" class="relative row-start-2 overflow-hidden"></main>
+<footer id="foot" hidden class="border-t border-line bg-panel px-3 py-3 sm:px-4">
+  <div class="mx-auto grid max-w-4xl gap-2.5">
+    <div id="news" class="flex flex-wrap items-center gap-x-3 gap-y-2"><span id="busy" hidden aria-hidden="true" class="size-4 shrink-0 rounded-full border-2 border-key/25 border-t-key motion-safe:animate-spin"></span><p id="said" role="status" class="max-h-[30dvh] max-w-full overflow-auto wrap-anywhere"></p><span id="timer" aria-hidden="true" class="text-dim tabular-nums empty:hidden"></span><span id="actions" class="flex flex-wrap gap-2"></span></div>
+    <form id="ask" class="flex items-end gap-2 rounded-2xl border border-edge bg-panel p-1.5 pl-3 shadow-md focus-within:border-key focus-within:ring-3 focus-within:ring-key/20">
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="mb-2 size-5 shrink-0 fill-key"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>
+      <textarea id="request" rows="1" required maxlength="20000" class="field-sizing-content max-h-[40dvh] min-w-0 flex-1 resize-none py-1.5 text-base outline-none placeholder:text-dim" aria-label="What should be different?" placeholder="What should be different?" aria-describedby="hint"></textarea>
+      <button class="btn btn-primary rounded-xl">Send</button>
+    </form>
+    <small id="hint" class="px-3 text-xs text-dim">The AI reads what you write here, but never what is stored in the app.</small>
+  </div>
 </footer>
-<div id="preview" class="pointer-events-none fixed right-3 bottom-30 h-[245px] w-[137px] overflow-hidden rounded-xl border border-edge bg-back shadow-xl" inert hidden></div>
-<dialog id="panel" class="max-h-[calc(100dvh-1rem)] w-[min(46rem,100vw-1rem)] max-w-none rounded-2xl border border-line bg-back p-4 text-text backdrop:bg-black/40" aria-labelledby="title"><header class="flex flex-wrap items-center justify-between gap-2"><h1 id="title">Manage</h1><form method="dialog"><button>Close</button></form></header><div id="content"></div></dialog>
+<div id="preview" inert hidden class="pointer-events-none fixed right-4 bottom-36 h-[245px] w-[137px] overflow-hidden rounded-2xl border-4 border-text/80 bg-back shadow-2xl"></div>
+<dialog id="panel" aria-labelledby="title" class="mr-0 h-dvh max-h-none w-[min(40rem,100vw)] max-w-none border-l border-line bg-back text-text shadow-2xl backdrop:bg-black/50"><div class="sticky top-0 z-1 flex items-center justify-between gap-2 border-b border-line bg-panel px-5 py-3"><h1 id="title">Manage</h1><form method="dialog"><button class="btn">Close</button></form></div><div id="content" class="px-5 pb-8"></div></dialog>

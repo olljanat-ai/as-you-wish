@@ -3,8 +3,10 @@
 
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k || k === 0)); return e; };
-const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2', KEY = 'border-key bg-key text-on-key', LINK = `rounded-lg border px-3 py-1.5 ${KEY}`, LABEL = 'inline-flex flex-wrap items-center gap-1.5';
-const button = (text, act, key) => el('button', { type: 'button', textContent: text, className: key ? KEY : '', onclick: () => attempt(act) });
+const initials = name => name.split(/\s+/).filter(Boolean).map(w => [...w][0]).slice(0, 2).join('');
+const avatar = (name, cls = '') => { const e = el('span', { className: `avatar ${cls}`, textContent: initials(name) }); e.setAttribute('aria-hidden', 'true'); return e; }; // the name is always next to it
+const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2', KEY = 'btn btn-primary', LABEL = 'inline-flex flex-wrap items-center gap-1.5', CARD = 'card mb-3 grid gap-3 p-4';
+const button = (text, act, key) => el('button', { type: 'button', textContent: text, className: key ? KEY : 'btn', onclick: () => attempt(act) });
 const attempt = async act => { try { await act(); } catch (e) { $('panel').close(); notice = e.message; } await update(); };
 
 let state, shown, trying, testing, stuck, sharing, notice, link, fetching, disturbed = 0, touched = 0;
@@ -153,6 +155,7 @@ async function tryOut({ version, name }) {
 
 function say(text = '', ...actions) {
   $('timer').textContent = '';
+  $('busy').hidden = true;
   const key = text + actions.map(a => a && a.textContent);
   if (say.key === key) return; // leave it alone, so that it is read out once and keeps the focus. So buttons must look up what they act on when clicked.
   say.key = key;
@@ -169,7 +172,7 @@ function news() {
   const own = personal ? [button('Undo', () => call('undo')), owner && button('Share…', () => $('panel').showModal(), true)] : [];
   if (sharing) return;
   if (notice) return say(notice, button('OK', () => { notice = null; }));
-  if (link) return say(`The app wants to open ${link}`, el('a', { className: LINK, href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
+  if (link) return say(`The app wants to open ${link}`, el('a', { className: KEY, href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
   if (trying) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
   if (!shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
   if (shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
@@ -186,9 +189,10 @@ function news() {
     button('Tell the AI', () => call('checked', { ...stuck, failures: [stuck.problem] }), true), button('Drop it', () => call('checked', { ...stuck, failures: [], stop: true })));
   if (job?.state === 'building') {
     say((job.update ? 'Bringing your version up to date with what everyone has.' : `${job.again ? 'Fixing a problem found while trying out' : 'Working on'} ${named(job)}. You can keep using the app.`) + (queued ? ` ${queued} more after this.` : ''));
+    $('busy').hidden = false;
     return void ($('timer').textContent = `${job.seconds} s`);
   }
-  if (job) return say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`);
+  if (job) { say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`); return void ($('busy').hidden = false); }
   if (personal) return say(only, ...own);
   say();
 }
@@ -197,7 +201,9 @@ function news() {
 
 function panel() {
   const o = state.owner, key = JSON.stringify([o, links, state.me]), others = o && o.waiting.filter(w => w.user !== state.me.id).length + o.wanted.length;
-  $('manage').textContent = !o ? state.me.name : others ? `Manage (${others} waiting)` : 'Manage';
+  const label = [!o ? state.me.name : 'Manage', others];
+  if (String(panel.label) !== String(label)) $('manage').replaceChildren(avatar(state.me.name, 'size-7 text-xs'), el('span', { className: 'truncate', textContent: label[0] }), others ? el('span', { className: 'badge badge-key', textContent: `${others} waiting` }) : '');
+  panel.label = label;
   if (panel.key === key || document.activeElement?.matches('dialog input:not([type=checkbox])')) return;
   panel.key = key;
   $('title').textContent = o ? 'Manage' : state.me.name;
@@ -209,7 +215,7 @@ function panel() {
   const changes = (w, pick) => [...lines(w.added.filter(pick), 'text-good', 'New:'), ...lines(w.removed.filter(pick), 'text-bad', 'No longer:')], isCheck = t => t.startsWith('Checked: ');
   const waiting = w => {
     const access = changes(w, t => !isCheck(t));
-    return el('article', {}, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
+    return el('article', { className: CARD }, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
       more('Problems their browser reported to the AI', w.reports.map(r => el('li', { textContent: r }))),
       el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}` }),
       w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
@@ -218,19 +224,19 @@ function panel() {
         : el('p', { textContent: `The version everyone has is newer. This is brought up to date when ${w.name} has the app open.` }),
       el('div', { className: ROW }, w.ready && [button('Try it on a copy', () => tryOut(w)), button('Share with everyone', () => share(w.version), true)], button('Decline', () => call('decline', { user: w.user }))));
   };
-  const person = p => el('article', { ariaLabel: p.name }, el('div', { className: ROW },
-    el('input', { value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
-    o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', checked: p.roles.includes(r),
+  const person = p => el('article', { className: CARD, ariaLabel: p.name }, el('div', { className: ROW }, avatar(p.name),
+    el('input', { className: 'field w-auto flex-1 basis-40', value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
+    o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', checked: p.roles.includes(r),
       onchange: e => attempt(() => call('roles', { user: p.id, roles: e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r) })).then(() => { panel.key = null; }) }), r))),
     el('div', { className: ROW }, !state.sso && button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
       p.id !== state.me.id && [button('Sign out', () => call('signout', { user: p.id })), button('Remove', () => confirm(`Remove ${p.name}? What they have added stays.`) && call('dismiss', { user: p.id }))]),
-    links[p.id] && el('label', { className: LABEL }, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, className: 'w-full', value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
+    links[p.id] && el('label', { className: LABEL }, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, className: 'field', value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
   const invite = el('form', { className: ROW, onsubmit: e => { e.preventDefault(); const name = e.target.elements.who.value; e.target.reset(); document.activeElement.blur();
     attempt(async () => { const { link, user } = await call('invite', { name }); links[user] = `${location.origin}/#join=${link}`; }); } },
-    el('input', { name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { textContent: 'Invite' }));
-  const past = (h, i) => el('li', {}, el('div', { className: ROW }, el('span', { textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}: ${h.requests.join(' / ') || (h.by ? 'went back to an earlier version' : 'the empty app')}` }),
-    i > 0 && button('Go back to this', () => share(h.version, true))));
-  const wanted = w => el('article', {}, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
+    el('input', { className: 'field w-auto flex-1 basis-40', name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { className: KEY, textContent: 'Invite' }));
+  const past = (h, i) => el('li', { className: `${ROW} py-3` }, el('div', { className: 'flex-1 basis-60 wrap-anywhere' }, el('p', { className: 'font-medium', textContent: h.requests.join(' / ') || (h.by ? 'Went back to an earlier version' : 'The empty app') }), el('p', { className: 'text-xs text-dim', textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}` })),
+    i > 0 ? button('Go back to this', () => share(h.version, true)) : el('span', { className: 'badge badge-good', textContent: 'Now' }));
+  const wanted = w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
     el('div', { className: ROW }, button('It is connected, build it', () => call('connected', { version: w.version }), true), button('Do not connect', () => call('refuse', { version: w.version }))));
   const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet');
   const from = o.git && el('p', { className: o.git.error ? '' : 'text-dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
@@ -239,7 +245,7 @@ function panel() {
     o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
     el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' })] : [invite]),
     ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
-    el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { reversed: true }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
+    el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { className: 'card divide-y divide-line px-4 py-0' }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
 }
 
 // ---- Keeping up
@@ -248,7 +254,10 @@ async function update() {
   if (fetching || document.hidden) return;
   fetching = true;
   try { state = await call('state'); } catch (e) { if (e.status === 401) return signIn(e.sso); if (state) say(e.message); return; } finally { fetching = false; }
-  document.title = state.name;
+  document.title = $('name').textContent = state.name;
+  $('logo').textContent = [...state.name.trim()][0] ?? '';
+  $('own').hidden = !state.personal;
+  $('bar').hidden = $('foot').hidden = false;
   if (!trying) {
     const stale = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles);
     if (stale && froze !== state.version && !(shown && (shown.dirty || document.activeElement === shown.frame))) swap();
@@ -270,15 +279,15 @@ async function signIn(sso) {
   clearInterval(timer);
   shown = trying = null;
   $('panel').close();
-  document.querySelector('footer').hidden = true;
-  const token = location.hash.match(/^#join=(.+)/)?.[1], said = el('p', { role: 'alert' });
+  $('bar').hidden = $('foot').hidden = true;
+  const token = location.hash.match(/^#join=(.+)/)?.[1], said = el('p', { role: 'alert', className: 'text-bad empty:hidden' });
   let name;
   try { name = token && (await call('join', { token, look: true })).name; } catch (e) { said.textContent = e.message; }
-  $('stage').replaceChildren(el('form', { className: 'grid h-full place-content-center justify-items-center gap-4 p-4 text-center', onsubmit: async e => {
+  $('stage').replaceChildren(el('div', { className: 'grid h-full place-items-center overflow-auto p-4' }, el('form', { className: 'card grid w-full max-w-sm justify-items-center gap-4 p-8 text-center shadow-xl', onsubmit: async e => {
     e.preventDefault();
     try { await call('join', { token }); location.replace('/'); } catch (e) { said.textContent = e.message; }
-  } }, el('h1', { textContent: name ? `Hello ${name}` : 'Sign in' }), el('p', { textContent: name ? `This link signs you in as ${name} on this device.` : sso ? 'Use your company account.' : 'Open the sign-in link you got. If you have none, ask the owner for a new one.' }),
-    name && el('button', { className: KEY, textContent: 'Continue' }), !name && sso && el('a', { className: LINK, href: '/sso', textContent: 'Sign in' }), said));
+  } }, avatar(name || '→', 'size-12 text-lg'), el('h1', { textContent: name ? `Hello ${name}` : 'Sign in' }), el('p', { className: 'text-dim', textContent: name ? `This link signs you in as ${name} on this device.` : sso ? 'Use your company account.' : 'Open the sign-in link you got. If you have none, ask the owner for a new one.' }),
+    name && el('button', { className: `${KEY} w-full`, textContent: 'Continue' }), !name && sso && el('a', { className: `${KEY} w-full`, href: '/sso', textContent: 'Sign in with your company' }), said)));
 }
 
 $('ask').onsubmit = e => {

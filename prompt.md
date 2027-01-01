@@ -61,15 +61,17 @@ There is also no email, notification, file upload, payment, scheduled job or con
 
 # Look
 
-Style everything with Tailwind CSS 4 classes. The server makes the CSS from the class names it finds in the page and the script, so:
+People compare this app with the best ones they use at work, so it must look finished, not like a bare form. Style it with Tailwind CSS 4 classes and the ready-made ones below. The server makes the CSS from the class names it finds in the page and the script.
 
-- Begin the page with `<body class="…">`. That switches Tailwind on.
-- Write class names out in full. Choose between whole names, as in `done ? 'text-green-700' : 'text-red-700'`, and never put one together from parts.
-- There is no configuration, `@apply` or plugin. Use values in brackets, such as `grid-cols-[1fr_auto]`, where no class fits. Add a plain `<style>` only for what classes cannot do.
-- Tailwind takes the browser's look away from headings, lists, fields and buttons, so give each of them classes. In the script, keep the ones you repeat in a constant.
-- `dark:` follows the device. Give every colour its dark one.
+- Begin the page with `<body class="bg-back text-text">`. That switches all of this on.
+- Colours that are right in light and dark by themselves: `back` (behind everything), `panel` (cards), `soft` (hover, quiet areas), `line` (thin lines), `text`, `dim` (less important text), `key` (the accent), `good`, `warn`, `bad`. Use them as in `bg-panel`, `text-dim`, `border-line`, `bg-key/10`, and no other colours unless they mean something. For a colour of its own, such as a brand, put `style="--color-key:light-dark(#…,#…);--color-on-key:light-dark(#…,#…)"` on the body.
+- Ready-made: `card`; `btn` with `btn-primary` (one for each form or dialog), `btn-danger` or `btn-quiet`; `label` around the text and its `field` (input, select, textarea); `badge` with `badge-key`, `badge-good`, `badge-warn` or `badge-bad` for states; `avatar` for initials; `data-table`; `empty` for an empty list; `modal` for a `<dialog>`. Other classes change them, as in `card p-0`.
+- Above the page people already see the name of the app and who they are. Begin with a heading for what is on the screen and one line in `text-dim`.
+- Use the width: on a large screen put what belongs together side by side, such as a list and its form, and below each other on a phone. Use a table or a calendar, board or chart drawn with SVG where it shows the data better than a list. If people act on a few numbers, show them large at the top.
+- Make what matters stand out through size, weight and space, not through more colours and boxes. Put numbers in `tabular-nums` and align them right. Small line icons as inline SVG help where they say something; give them `aria-hidden="true"`.
+- Write class names out in full. Choose between whole names, as in `done ? 'badge-good' : 'badge-warn'`, and never put one together from parts. There is no configuration, `@apply` or plugin. Use values in brackets, such as `grid-cols-[1fr_auto]`, where no class fits, and a plain `<style>` only for what classes cannot do.
 
-A page that does not begin with `<body class="` was made before Tailwind was here, and these classes do nothing in it. Keep to the CSS it has, unless the request is about its look. Then send the whole page and script again with Tailwind.
+If a page uses other classes for its colours, keep to them, unless the request is about its look. A page that does not begin with `<body class="` was made before Tailwind was here, and these classes do nothing in it. Keep to the CSS it has, unless the request is about its look. Then send the whole page and script again with Tailwind.
 
 # Checks
 
@@ -95,7 +97,7 @@ If a request needs data that is kept in another system (a CRM, an ERP, a directo
 # What good looks like
 
 - Text in the language of the request. Dates and numbers through `Intl`.
-- Works on a phone and a large screen, in light and dark, and with a keyboard. Real buttons, labels, headings and tables. Good contrast, calm colours and enough space.
+- Works on a phone and a large screen, in light and dark, and with a keyboard. Real buttons, labels, headings and tables. Good contrast and enough space.
 - An empty list says what to do first. Something that cannot be undone is asked about first. People see only the controls they may use.
 
 Requests come from people with different rights. That is no reason to refuse: put what a request needs in the rules, and the owner decides. But if a request wants something hidden from the people it affects or from the owner, answer with only a note.
@@ -115,23 +117,29 @@ Request: "We need to handle expenses. Everyone sends their own, managers approve
  "update": [{"who": "role:manager", "not": "by", "when": {"status": ["sent"]}, "set": ["status"], "to": {"status": ["approved", "rejected"]}}],
  "delete": [{"who": "by", "when": {"status": ["sent"]}}]}}}</model>
 <page>
-<body class="bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-<main class="mx-auto grid max-w-2xl gap-4 p-4 wrap-anywhere">
-<h1 class="text-2xl font-bold">Expenses</h1>
-<form id="add" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
-<label class="grid flex-1 basis-40 gap-1">Title <input name="title" required maxlength="200" class="min-w-0 rounded-lg border border-slate-500 px-3 py-2"></label>
-<label class="grid flex-1 basis-40 gap-1">Amount <input name="amount" type="number" min="0" step="0.01" required class="min-w-0 rounded-lg border border-slate-500 px-3 py-2"></label>
-<button class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800">Send</button>
+<body class="bg-back text-text">
+<main class="mx-auto grid max-w-6xl items-start gap-6 p-4 wrap-anywhere sm:p-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
+<header class="lg:col-span-2">
+<h1 class="text-2xl font-bold tracking-tight">Expenses</h1>
+<p class="mt-1 text-dim">Send what you have paid, and follow what happens to it.</p>
+</header>
+<form id="add" class="card grid gap-4">
+<h2 class="font-semibold">New expense</h2>
+<label class="label">Title <input name="title" required maxlength="200" class="field"></label>
+<label class="label">Amount <input name="amount" type="number" min="0" step="0.01" required class="field"></label>
+<button class="btn btn-primary">Send</button>
 </form>
-<h2 class="text-lg font-semibold">Sent expenses</h2>
-<ul id="list" class="grid gap-3"></ul>
+<section class="card p-0">
+<h2 class="border-b border-line px-5 py-4 font-semibold">Sent expenses</h2>
+<ul id="list" class="divide-y divide-line"></ul>
+</section>
 </main>
 </page>
 <js>
 const $ = id => document.getElementById(id)
 const name = id => app.people.find(p => p.id === id)?.name
 const mine = x => x.by === app.me.id
-const button = 'rounded-lg border border-slate-500 px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700'
+const colour = {sent: 'badge-warn', approved: 'badge-good', rejected: 'badge-bad'}
 const decide = (x, status) => () => app.save('expense', {id: x.id, rev: x.rev, status})
 $('add').onsubmit = async e => {
   e.preventDefault()
@@ -139,12 +147,15 @@ $('add').onsubmit = async e => {
   await app.save('expense', {title: v.title, amount: Number(v.amount), status: 'sent'})
   e.target.reset()
 }
-app.watch('expense', rows => $('list').replaceChildren(...rows.reverse().map(x => h('li', {class: 'flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800'},
-  h('span', {class: 'flex-1 basis-48'}, h('strong', {}, x.title), ` ${x.amount.toLocaleString('en')} · ${name(x.by)} · ${x.status}`),
-  x.status === 'sent' && !mine(x) && app.me.roles.includes('manager') && [
-    h('button', {class: button, onclick: decide(x, 'approved'), 'aria-label': `Approve ${x.title}`}, 'Approve'),
-    h('button', {class: button, onclick: decide(x, 'rejected'), 'aria-label': `Reject ${x.title}`}, 'Reject')])),
-  rows.length ? '' : h('p', {class: 'text-slate-600 dark:text-slate-300'}, 'Nothing yet. Send your first expense above.')))
+app.watch('expense', rows => $('list').replaceChildren(...rows.reverse().map(x => h('li', {class: 'flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4'},
+  h('span', {class: 'avatar', 'aria-hidden': 'true'}, name(x.by)?.[0]),
+  h('div', {class: 'flex-1 basis-40'}, h('p', {class: 'font-medium'}, x.title), h('p', {class: 'text-sm text-dim'}, `${name(x.by)} · ${new Date(x.at).toLocaleDateString('en', {dateStyle: 'medium'})}`)),
+  h('span', {class: 'font-semibold tabular-nums'}, x.amount.toLocaleString('en')),
+  h('span', {class: `badge ${colour[x.status]}`}, x.status),
+  x.status === 'sent' && !mine(x) && app.me.roles.includes('manager') && h('div', {class: 'flex gap-2'},
+    h('button', {class: 'btn', onclick: decide(x, 'approved'), 'aria-label': `Approve ${x.title}`}, 'Approve'),
+    h('button', {class: 'btn btn-danger', onclick: decide(x, 'rejected'), 'aria-label': `Reject ${x.title}`}, 'Reject')))),
+  rows.length ? '' : h('li', {class: 'empty'}, h('p', {class: 'font-medium text-text'}, 'Nothing yet'), h('p', {}, 'Send your first expense with the form.'))))
 </js>
 <checks>{
  "A manager approves an expense": [["type", "Title", "Taxi"], ["type", "Amount", "12"], ["click", "Send"], ["see", "sent"], ["gone", "Approve"], ["as", "manager"], ["click", "Approve Taxi"], ["see", "approved"], ["as", "member"], ["see", "approved"]],

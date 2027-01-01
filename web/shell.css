@@ -1,22 +1,15 @@
-/* Tailwind reads this together with the classes in shell.html and shell.js when the server starts. Here is only what many elements share, or what depends on another element. */
-@theme {
-  --color-back: light-dark(#fff, #16181c); --color-soft: light-dark(#f2f4f8, #20232a); --color-line: light-dark(#d3d7e0, #3b404b);
-  --color-edge: light-dark(#868d9c, #7c8494); --color-text: light-dark(#191c22, #eceef2); --color-dim: light-dark(#565d6b, #a9b0be);
-  --color-key: light-dark(#2450c8, #a3b9ff); --color-on-key: light-dark(#fff, #0f1420); --color-good: light-dark(#136c35, #7fd99b); --color-bad: light-dark(#a3231c, #ffa8a0);
-}
+/* Tailwind reads this after look.css, with the classes in shell.html and shell.js, when the server starts. Here is only what many elements share, or what depends on another element. */
 @layer base {
-  :root { font: 15px/1.45 system-ui, sans-serif; }
-  button, input, textarea { @apply rounded-lg border border-edge bg-back px-3 py-1.5; }
-  button { @apply whitespace-nowrap; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-key; }
-  h1 { @apply text-xl font-bold; } h2 { @apply mt-6 mb-2 text-lg font-bold; } h3 { @apply font-bold; } h4 { @apply mt-2 text-sm font-bold; }
-  ul { @apply list-disc pl-5 wrap-anywhere; } ol { @apply list-decimal pl-8; }
-  article { @apply mb-2.5 grid gap-2 rounded-xl border border-line p-3; }
-  blockquote { @apply border-l-3 border-edge pl-3 whitespace-pre-wrap wrap-anywhere; }
+  h1 { @apply text-xl font-bold tracking-tight; } h2 { @apply mt-8 mb-3 text-xs font-semibold tracking-wide text-dim uppercase; } h3 { @apply font-semibold; } h4 { @apply text-sm font-semibold; }
+  ul { @apply list-disc pl-5 wrap-anywhere; }
+  blockquote { @apply rounded-lg bg-soft px-3 py-2 whitespace-pre-wrap wrap-anywhere; }
 }
 #stage iframe { @apply absolute inset-0 size-full; }
 #stage.copy { @apply outline-3 -outline-offset-3 outline-dashed outline-key; }
 #stage.copy iframe:not(:last-child) { @apply invisible; }
 #news:not(:has(p:not(:empty))) { @apply hidden; }
-#ask:has(#request:placeholder-shown) #hint { @apply hidden; } /* not by focus: then the buttons would move away under a click */
+#ask:has(#request:placeholder-shown) + #hint { @apply hidden; } /* not by focus: then the buttons would move away under a click */
 #preview iframe { @apply h-[700px] w-[390px] origin-top-left scale-35; } /* the version being tried is shown small, at the size of a phone */
+@media (prefers-reduced-motion: no-preference) {
+  #panel[open] { @apply transition-transform duration-200; @starting-style { @apply translate-x-full; } }
+}

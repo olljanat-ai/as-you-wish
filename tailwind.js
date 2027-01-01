@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from 'tailwindcss';
 
 const TAILWIND = readFileSync(new URL(import.meta.resolve('tailwindcss/index.css')), 'utf8');
-// Tailwind takes away what browsers do here, and people would miss it.
-const BASE = '@import "tailwindcss"; @layer base { :root { color-scheme: light dark; } button, summary, select { cursor: pointer; } dialog { margin: auto; } }';
+const BASE = '@import "tailwindcss";' + readFileSync(new URL('web/look.css', import.meta.url), 'utf8');
 const made = new Map();
 
 // Pages made before Tailwind was here have CSS of their own, which its reset would break. So a page has to ask for it.

@@ -8,10 +8,12 @@ import { mismatch } from './sources.js';
 import { usesTailwind } from './tailwind.js';
 
 export const PROMPT = readFileSync(new URL('prompt.md', import.meta.url), 'utf8');
+const IDEAS = [['Approve', '“Everyone sends their travel plans, and managers approve them.”'], ['Book', '“We share three cars. Show who has which one, and when.”'], ['Keep track', '“A list of our customers’ problems, who works on each, and what is late.”']];
 export const EMPTY = {
   model: { name: 'New app', lang: 'en', roles: [], kinds: {} }, js: '', checks: {},
-  page: `<body class="grid min-h-dvh place-content-center justify-items-center gap-4 bg-white p-4 text-center text-lg text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-<h1 class="text-3xl font-bold">What should this app do?</h1><p class="max-w-xl">Describe it in the box below: who uses it, what they do with it, and what must never happen. You can use the first version in a minute or two, and change it whenever you get a new idea.</p>`,
+  page: `<body class="grid min-h-dvh place-content-center gap-8 bg-back p-6 text-text">
+<div class="mx-auto grid max-w-2xl gap-3 text-center"><h1 class="text-3xl font-bold tracking-tight text-balance sm:text-4xl">What should this app do?</h1><p class="text-lg text-pretty text-dim">Describe it in the box below: who uses it, what they do with it, and what must never happen. You can use the first version in a minute or two, and change it whenever you get a new idea.</p></div>
+<ul class="mx-auto grid max-w-4xl gap-4 sm:grid-cols-3">${IDEAS.map(([title, text]) => `<li class="card"><h2 class="font-semibold">${title}</h2><p class="mt-1 text-sm text-dim">${text}</p></li>`).join('')}</ul>`,
 };
 
 const block = (tag, body) => `<${tag}>\n${body}\n</${tag}>`;

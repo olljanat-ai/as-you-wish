@@ -681,7 +681,7 @@ describe('the browser', { concurrency: 3 }, () => {
     await owner.wish('We need to handle expenses.');
     await owner.said('Only you have this version so far.');
     await owner.app.getByRole('heading', { name: 'Expenses', exact: true }).waitFor();
-    assert.equal(await owner.app.getByRole('button', { name: 'Send' }).evaluate(e => getComputedStyle(e).paddingLeft), '16px', 'its Tailwind classes work');
+    assert.equal(await owner.app.getByRole('button', { name: 'Send' }).evaluate(e => getComputedStyle(e).paddingLeft), '14px', 'its Tailwind classes work');
     assert.equal(await anna.app.getByText('What should this app do?').count(), 1, 'nobody else has it yet');
     await owner.button('Manage').click();
     await owner.getByRole('article', { name: 'Owner' }).getByLabel('manager').check();
@@ -701,7 +701,7 @@ describe('the browser', { concurrency: 3 }, () => {
   });
 
   test('has a version that breaks on odd records repaired before anyone gets it', async t => {
-    const withNote = js => answer({ note: 'Notes too.', model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, note: { type: 'text' } } } }), js: EXPENSES.js.replace('${x.status}', js),
+    const withNote = js => answer({ note: 'Notes too.', model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, note: { type: 'text' } } } }), js: EXPENSES.js.replace('}, x.status)', `}, \`${js}\`)`),
       checks: { 'Notes are optional': [['type', 'Title', 'Taxi'], ['type', 'Amount', '5'], ['click', 'Send'], ['see', 'Taxi']] } });
     const w = await world(t, ({ request, problems }) => (request === 'expenses' ? EXAMPLE : request === 'colours?' ? '<note>Blue or red?</note>' : withNote(problems ? "${x.status} ${x.note ?? ''}" : '${x.status} ${x.note.trim()}')));
     await w.owner.ask('expenses'); await w.share();
@@ -724,7 +724,7 @@ describe('the browser', { concurrency: 3 }, () => {
     const bob = await enter({ sub: 'b2', name: 'Bob', email: 'bob@example.com' }), anna = await enter({ sub: 'a1', name: 'Anna', email: 'anna@example.com' });
     await bob.getByLabel('What should be different?').fill('Show our customers from the CRM'); await bob.button('Send').click();
     await bob.said('is with the owners now. An owner has to connect the CRM first.');
-    await anna.button('Manage (1 waiting)').click();
+    await anna.button('Manage 1 waiting').click();
     await anna.getByText('The AI says it needs: The CRM: all customers').waitFor();
     assert.equal(await anna.button('New sign-in link').count() + await anna.button('Invite').count(), 0);
     await anna.button('Do not connect').click();
@@ -872,7 +872,7 @@ describe('the browser', { concurrency: 3 }, () => {
     const { me } = await w.owner.call('state');
     await w.owner.call('roles', { user: me.id, roles: ['owner', 'manager'] });
     const owner = await visit(`${w.url}/#join=${(await w.owner.call('link', { user: me.id })).link}`);
-    await owner.button('Manage (1 waiting)').click();
+    await owner.button('Manage 1 waiting').click();
     await owner.button('Try it on a copy').click();
     await owner.said("This is Anna's version on a copy");
     await owner.app.getByText('Bigger').waitFor();
