@@ -35,6 +35,7 @@ For other people, put an HTTPS proxy or ingress in front that passes on the `Hos
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
 | `OIDC_GROUPS`, `OIDC_SCOPE` | The claim that holds the groups (`groups`), and what to ask the provider for (`openid profile email`). Some, such as Okta, need `groups` added there. |
 | `GIT_REMOTE`, `GIT_BRANCH`, `GIT_TOKEN`, `GIT_USER` | Where the app is written to, see below |
+| `METRICS_KEY`, `LOG` | For monitoring, see below |
 | `PORT`, `HOST` | Where it listens. In the image: `3000`, `0.0.0.0` |
 
 ## Company sign-in
@@ -124,6 +125,19 @@ gh attestation verify oci://ghcr.io/<owner>/<repository>:v1.2.0 --owner <owner> 
 ```
 
 Dependabot proposes updates of the packages and of the base image every week.
+
+## Monitoring
+
+Set `METRICS_KEY` to a long random text. Then `/metrics` gives numbers in the format of Prometheus to whoever sends the header `Authorization: Bearer <key>`. Without the key it does not exist. There are no names, wishes or records in it. Two alerts worth having:
+
+```
+time() - as_you_wish_source_read_time_seconds > 3600        # a source has not been read for an hour
+increase(as_you_wish_ai_calls_total{result="failed"}[15m]) > 2   # wishes are failing
+```
+
+`as_you_wish_git_failing` says that a shared version has not reached Git. If the database is gone, the whole app stops, so also watch whether `/metrics` answers.
+
+`LOG=json` writes each line of the log as an object with `at`, `level` and `text`.
 
 ## The database
 

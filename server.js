@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { EMPTY, apply, names, review, taken, think } from './ai.js';
 import { mirror } from './db.js';
 import { readApp, repository } from './git.js';
+import { mayRead, metrics } from './health.js';
 import { Refused, facts, own, same, samples } from './rules.js';
 import { connect, mismatch, read } from './sources.js';
 import { begin, finish, sso } from './sso.js';
@@ -117,6 +118,8 @@ function advance(me) {
   build(next.id);
 }
 
+const calls = { ok: 0, failed: 0, last: null }; // to the AI, since this process started
+
 // One round with the AI. Everything it needs is in the row, so a restart of the server simply runs it again.
 async function build(id) {
   const v = version(id), base = app(v.parent), draft = JSON.parse(v.app);
@@ -127,6 +130,7 @@ async function build(id) {
     const answer = await think({ app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
       taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources,
       paid: cost => run('INSERT INTO spent VALUES(?,?,?,?)', month(), id, v.user, cost) });
+    calls.ok++; calls.last = Date.now();
     if (obsolete()) return;
     const result = apply(draft, answer);
     // Nothing is connected because someone wished for it. The wish waits until an owner has decided.
@@ -140,6 +144,7 @@ async function build(id) {
     const { mine, theirs } = models(v.parent, v.user), bad = [...result.bad, ...review(result.app, base, mine, theirs, sources)];
     if (bad.length) retry(id, bad); else run(`UPDATE version SET state='checking', problems='[]' WHERE id=?`, id);
   } catch (e) {
+    if (!(e instanceof Refused)) calls.failed++;
     if (obsolete()) return;
     if (!(e instanceof Refused)) console.error(e);
     settle('failed', e instanceof Refused ? e.message : 'The AI could not be reached. The owner can find the reason in the server log.');
@@ -451,6 +456,20 @@ async function company(req, res, path) {
   }
 }
 
+const seconds = at => at && new Date(at).getTime() / 1000;
+const health = () => metrics([
+  ['source_read_time_seconds', 'gauge', 'When a source was last read without an error.', Object.values(sources).map(s => [{ source: s.name }, seconds(s.at)])],
+  ['source_failing', 'gauge', '1 if a source could not be read the last time.', Object.values(sources).map(s => [{ source: s.name }, s.error ? 1 : 0])],
+  ['git_failing', 'gauge', '1 if the latest version could not be written to Git.', git.status && (git.status.error ? 1 : 0)],
+  ['ai_calls_total', 'counter', 'Calls to the AI since the start. Failed ones got no answer.', [[{ result: 'ok' }, calls.ok], [{ result: 'failed' }, calls.failed]]],
+  ['ai_answer_time_seconds', 'gauge', 'When the AI last answered.', seconds(calls.last)],
+  ['ai_cost_dollars', 'gauge', 'What wishes have cost this month, estimated.', spent() / 1e6],
+  ['wishes', 'gauge', 'Wishes by what happens to them now.', ['queued', 'building', 'checking', 'source'].map(state => [{ state }, one('SELECT count(*) n FROM version WHERE state=?', state).n])],
+  ['records', 'gauge', 'Records kept.', one('SELECT count(*) n FROM record').n],
+  ['open_pages', 'gauge', 'Pages people have open now.', pages.size],
+  ['memory_bytes', 'gauge', 'Memory in use.', process.memoryUsage.rss()],
+]);
+
 const server = createServer(async (req, res) => {
   const send = (status, type, content, headers = {}) => res.writeHead(status, { 'content-type': type + '; charset=utf-8', 'cache-control': 'no-store',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off', 'cross-origin-opener-policy': 'same-origin', ...headers }).end(content);
@@ -459,6 +478,8 @@ const server = createServer(async (req, res) => {
   try {
     const path = req.url.split('?')[0];
     if (req.method === 'GET' && own(FILES, path)) return send(200, ...FILES[path], { 'content-security-policy': SHELL });
+    // Waits for the database, so a database that hangs is noticed too.
+    if (path === '/metrics' && mayRead(req)) { await flush(true); return send(200, 'text/plain; version=0.0.4', health()); }
     if (sso && req.method === 'GET' && ['/sso', '/sso/back'].includes(path)) return await company(req, res, path);
     const me = signedIn(req);
     if (req.method === 'GET') {

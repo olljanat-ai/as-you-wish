@@ -43,9 +43,11 @@ export async function mirror(db, url) {
     db.exec(`CREATE TRIGGER ${q(`${name} ${event}`)} AFTER ${event} ON ${q(name)} BEGIN INSERT OR IGNORE INTO dirty VALUES('${name}', ${row}.rowid); END`);
   }
 
+  let asked = false; // whether to hear from the database even if there is nothing to write
   async function write() {
-    const changed = db.prepare('SELECT t, n FROM dirty').all();
-    if (!changed.length) return;
+    const changed = db.prepare('SELECT t, n FROM dirty').all(), ping = asked;
+    asked = false;
+    if (!changed.length) return ping ? void await client.query('SELECT 1').catch(stop) : undefined;
     // Everything is taken from memory before the first wait: requests run in one go, so this is always a whole number of them.
     const work = tables.map(({ name, columns }) => {
       const rows = [], gone = [], get = db.prepare(`SELECT rowid n, * FROM ${q(name)} WHERE rowid=?`);
@@ -65,6 +67,6 @@ export async function mirror(db, url) {
   }
   let last = Promise.resolve(), next;
   // Resolves when everything that is in memory now is safe. Calls that come while one is being written share the next one.
-  const flush = () => (next ??= last = last.then(() => { next = null; return write(); }));
+  const flush = ping => (asked ||= ping === true, next ??= last = last.then(() => { next = null; return write(); }));
   return { flush, close: async () => { await flush(); closing = true; await client.end(); } };
 }

@@ -59,7 +59,7 @@ async function world(t, think = () => EXAMPLE, more = {}) {
     w.server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: import.meta.dirname, env });
     for (const out of [w.server.stdout, w.server.stderr]) out.on('data', d => { w.log += d; });
     while (!/Running at \S+\n/.test(w.log.slice(from)) || !(env.OIDC_ISSUER || /#join=\S+\n/.test(w.log))) { assert.equal(w.server.exitCode, null, w.log); await sleep(10); }
-    w.url = w.log.slice(from).match(/Running at (\S+)/)[1];
+    w.url = w.log.slice(from).match(/Running at ([^\s"]+)/)[1];
   };
   w.stop = (signal = 'SIGKILL') => new Promise(done => { if (w.server.exitCode !== null || w.server.signalCode) return done(w.server.exitCode); w.server.once('exit', done); w.server.kill(signal); });
   t.after(async () => {
@@ -93,7 +93,7 @@ async function world(t, think = () => EXAMPLE, more = {}) {
   };
   w.link = async name => { const { user, link } = await w.owner.call('invite', { name }); return { id: user, url: `${w.url}/#join=${link}`, link }; };
   w.person = async name => { const { id, link } = await w.link(name); return { id, ...await w.signIn(link) }; };
-  if (!env.OIDC_ISSUER) w.owner = await w.signIn(w.log.match(/#join=(\S+)/)[1]);
+  if (!env.OIDC_ISSUER) w.owner = await w.signIn(w.log.match(/#join=([\w-]+)/)[1]);
   w.share = async (who = w.owner) => w.owner.call('share', { version: (await who.call('state')).version });
   return w;
 }
@@ -558,6 +558,20 @@ describe('the container', { concurrency: 4 }, () => {
     assert.equal((await w.owner.call('state')).me.name, 'Owner');
     w.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='as-you-wish' AND datname=current_database()");
     await until(() => w.server.exitCode === 1, 'it stops');
+  });
+
+  test('tells monitoring how it is, and nobody else', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'app-'));
+    t.after(() => rmSync(dir, { recursive: true }));
+    mkdirSync(join(dir, 'sources'));
+    writeFileSync(join(dir, 'sources', 'customer.js'), `export default { about: 'x', fields: { name: { type: 'text' } }, read: async () => { throw new Error('Secretname is away'); } }`);
+    const w = await world(t, ({ request }) => { if (request === 'bad') throw new Error('no'); return EXAMPLE; }, { METRICS_KEY: 'k'.repeat(16), LOG: 'json', APP_DIR: dir }), get = authorization => fetch(`${w.url}/metrics`, { headers: authorization ? { authorization } : {} });
+    await w.owner.ask('expenses'); await w.owner.ask('bad');
+    for (const no of [undefined, 'Bearer ', `Bearer ${'k'.repeat(15)}`, 'k'.repeat(16)]) assert.equal((await get(no)).status, 404);
+    const text = await (await get(`Bearer ${'k'.repeat(16)}`)).text();
+    for (const line of ['source_failing{source="customer"} 1', 'ai_calls_total{result="ok"} 1', 'ai_calls_total{result="failed"} 1', 'records 0', 'wishes{state="queued"} 0']) assert.ok(text.includes(`\nas_you_wish_${line}\n`), line);
+    assert.doesNotMatch(text, /Secretname|Owner|expenses|git/);
+    for (const line of w.log.trim().split('\n')) assert.ok(JSON.parse(line).at, line);
   });
 
   test('prints a new link for an owner who cannot get in', async t => {
