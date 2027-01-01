@@ -576,6 +576,24 @@ describe('the container', { concurrency: 4 }, () => {
     assert.ok((await idp.enter(w, bob)).session);
   });
 
+  test('gives roles by company groups, and takes them back', async t => {
+    const idp = await company(t), w = await world(t, undefined, idp.env), bob = { sub: 'b2', name: 'Bob', email: 'bob@example.com' };
+    const enter = async (who, groups) => w.as((await idp.enter(w, { ...who, groups })).session), rolesOf = async who => (await who.call('state')).me.roles;
+    const anna = await enter(idp.who, []);
+    w.owner = anna;
+    await anna.ask('expenses'); await w.share();
+    const b = await enter(bob, ['staff']), { id } = (await b.call('state')).me;
+    await assert.rejects(b.call('groups', { groups: { manager: ['staff'] } }), /Only an owner/);
+    await assert.rejects(anna.call('groups', { groups: { king: ['staff'] } }), /no such role/);
+    await anna.call('groups', { groups: { manager: ['finance ', ''], owner: ['admins'] } });
+    assert.deepEqual(await rolesOf(await enter(bob, ['staff', 'finance'])), ['manager']);
+    await assert.rejects(anna.call('roles', { user: id, roles: [] }), /comes from a group/);
+    assert.deepEqual(await rolesOf(await enter(bob, 'admins')), ['owner'], 'some providers send one group as a text');
+    assert.deepEqual(await rolesOf(await enter(bob, undefined)), []);
+    assert.deepEqual(await rolesOf(await enter({ sub: 'a1', name: 'Anna', email: 'anna@example.com' }, [])), ['owner'], 'she is one by the settings');
+    assert.equal((await w.sql("SELECT count(*)::int n FROM app_log WHERE kind='/sso'"))[0].n, 4);
+  });
+
   test('takes nobody\'s word for who signs in', async t => {
     const idp = await company(t), w = await world(t, undefined, idp.env), good = idp.key;
     const no = async (what, options) => { const r = await idp.enter(w, null, options); assert.deepEqual([r.status, r.session], [403, undefined], what); return r; };

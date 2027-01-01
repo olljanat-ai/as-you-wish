@@ -205,7 +205,7 @@ function panel() {
   const label = [!o ? state.me.name : 'Manage', others];
   if (String(panel.label) !== String(label)) $('manage').replaceChildren(avatar(state.me.name, 'size-7 text-xs'), el('span', { className: 'truncate', textContent: label[0] }), others ? el('span', { className: 'badge badge-key', textContent: `${others} waiting` }) : '');
   panel.label = label;
-  if (panel.key === key || document.activeElement?.matches('dialog input:not([type=checkbox])')) return;
+  if (panel.key === key || document.activeElement?.matches('dialog textarea, dialog input:not([type=checkbox])')) return;
   panel.key = key;
   $('title').textContent = o ? 'Manage' : state.me.name;
   const you = [el('p', { textContent: `You are signed in as ${state.me.name}.` }), button('Sign out', () => confirm(`Sign out on all your devices?${state.sso ? '' : ' To come back you need a new link from an owner.'}`) && call('leave'))];
@@ -227,7 +227,7 @@ function panel() {
   };
   const person = p => el('article', { className: CARD, ariaLabel: p.name }, el('div', { className: ROW }, avatar(p.name),
     el('input', { className: 'field w-auto flex-1 basis-40', value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
-    o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', checked: p.roles.includes(r),
+    o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', disabled: !!o.groups?.[r]?.length, checked: p.roles.includes(r),
       onchange: e => attempt(() => call('roles', { user: p.id, roles: e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r) })).then(() => { panel.key = null; }) }), r))),
     el('div', { className: ROW }, !state.sso && button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
       p.id !== state.me.id && [button('Sign out', () => call('signout', { user: p.id })), button('Remove', () => confirm(`Remove ${p.name}? What they have added stays.`) && call('dismiss', { user: p.id }))]),
@@ -235,6 +235,9 @@ function panel() {
   const invite = el('form', { className: ROW, onsubmit: e => { e.preventDefault(); const name = e.target.elements.who.value; e.target.reset(); document.activeElement.blur();
     attempt(async () => { const { link, user } = await call('invite', { name }); links[user] = `${location.origin}/#join=${link}`; }); } },
     el('input', { className: 'field w-auto flex-1 basis-40', name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { className: KEY, textContent: 'Invite' }));
+  const groups = o.groups && el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const sent = Object.fromEntries([...e.target.querySelectorAll('textarea')].map(t => [t.name, t.value.split('\n')])); document.activeElement.blur(); attempt(() => call('groups', { groups: sent })); } },
+    el('h3', { textContent: 'Roles from company groups' }), el('p', { className: 'text-dim', textContent: 'Whoever is in one of these groups has the role, and nobody else. It is looked at again at each sign-in. Write the groups as the company sends them, one on each line.' }),
+    o.roles.map(r => el('label', { className: 'label' }, r, el('textarea', { className: 'field', name: r, rows: 1, value: (o.groups[r] ?? []).join('\n') }))), el('div', {}, el('button', { className: 'btn', textContent: 'Set groups' })));
   const past = (h, i) => el('li', { className: `${ROW} py-3` }, el('div', { className: 'flex-1 basis-60 wrap-anywhere' }, el('p', { className: 'font-medium', textContent: h.requests.join(' / ') || (h.by ? 'Went back to an earlier version' : 'The empty app') }), el('p', { className: 'text-xs text-dim', textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}` })),
     i > 0 ? button('Go back to this', () => share(h.version, true)) : el('span', { className: 'badge badge-good', textContent: 'Now' }));
   const wanted = w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
@@ -249,7 +252,7 @@ function panel() {
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
     el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
     o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
-    el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' })] : [invite]),
+    el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' }), groups] : [invite]),
     ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
     el('h2', { textContent: 'What wishes cost' }), limits,
     el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { className: 'card divide-y divide-line px-4 py-0' }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);

@@ -33,6 +33,7 @@ For other people, put an HTTPS proxy or ingress in front that passes on the `Hos
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | The key, and a model if it should not be the newest Claude Opus |
 | `AI_PRICE` | For the estimate of what wishes cost: dollars for a million tokens of input, cache writing, cache reading and output. `4,5,0.2,20` if not set. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
+| `OIDC_GROUPS`, `OIDC_SCOPE` | The claim that holds the groups (`groups`), and what to ask the provider for (`openid profile email`). Some, such as Okta, need `groups` added there. |
 | `GIT_REMOTE`, `GIT_BRANCH`, `GIT_TOKEN`, `GIT_USER` | Where the app is written to, see below |
 | `PORT`, `HOST` | Where it listens. In the image: `3000`, `0.0.0.0` |
 
@@ -44,6 +45,7 @@ Works with any OpenID Connect provider, such as Entra ID, Okta, Google or Keyclo
 2. Set the issuer, client and secret. For Entra ID the issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`.
 3. Set `OIDC_OWNERS` to the email addresses of the first owners, separated by commas. They can make others owners under **Manage**.
 
+- **Roles can come from groups.** Under **Manage → People** an owner writes which groups give a role. Someone who leaves the group loses the role at the next sign-in. Let the provider put the groups into the ID token. Entra ID sends their IDs, not their names, and should be set to send only groups assigned to the app.
 - **The provider decides who gets in.** Everyone it lets through becomes a member. To limit that, assign the app to a group there.
 - **Sign-in links are switched off**, so there is no way in that the company does not control.
 - **A sign-in ends after 12 hours.** Whoever leaves the company is out by then. An owner can remove someone at once.

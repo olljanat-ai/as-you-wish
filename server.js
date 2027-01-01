@@ -47,6 +47,15 @@ const named = list => list.map(({ id, name, gone }) => ({ id, name, gone }));
 const addUser = (name, roles, sub = null) => { const id = randomUUID(); run('INSERT INTO user(id, name, roles, sub) VALUES(?,?,?,?)', id, name, JSON.stringify(roles), sub); return id; };
 const isOwner = me => me.roles.includes('owner');
 
+// Roles that come with a group of the company. They are looked at again at every sign-in, so they end at most 12 hours after the group does.
+// The last owner stays one: otherwise a mistake in the directory could leave the app without any.
+const withGroups = (u, groups, boss) => {
+  const map = setting('groups') ?? {}, roles = new Set(u.roles);
+  for (const [role, from] of Object.entries(map)) if (from.length) { if (groups.some(g => from.includes(g))) roles.add(role); else if (role !== 'owner' || people().some(p => p.id !== u.id && !p.gone && isOwner(p))) roles.delete(role); }
+  if (boss) roles.add('owner');
+  return [...roles];
+};
+
 // ---- Versions. A version is a row that builds on a parent. Releasing, undoing and going back only move pointers:
 // `live` is what everybody has, and user.version is what one person has instead.
 
@@ -209,7 +218,7 @@ const api = {
         roles: roles(me),
         people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
-        git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
+        groups: sso ? setting('groups') ?? {} : undefined, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
         sources: Object.values(sources).map(({ name, about, at, error, rows }) => ({ name, about, at, error, rows })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
@@ -312,6 +321,8 @@ const owners = {
   roles(me, { user: id, roles: wanted }) {
     const u = someone(id), known = roles(me);
     if (!Array.isArray(wanted) || !wanted.every(r => known.includes(r) || u.roles.includes(r))) throw new Refused('There is no such role.');
+    const fixed = Object.entries(sso && setting('groups') || {}).find(([r, from]) => from.length && wanted.includes(r) !== u.roles.includes(r));
+    if (fixed) throw new Refused(`The role ${fixed[0]} comes from a group of the company.`);
     if (u.id === me.id && !wanted.includes('owner')) throw new Refused('You cannot stop being an owner yourself. Ask another owner.');
     run('UPDATE user SET roles=? WHERE id=?', JSON.stringify([...new Set(wanted)]), u.id);
   },
@@ -322,6 +333,13 @@ const owners = {
     run('UPDATE user SET gone=1, roles=?, version=NULL WHERE id=?', '[]', u.id);
     run('DELETE FROM session WHERE user=?', u.id);
     restart(u.id, `'building', 'checking'`);
+  },
+  groups(me, { groups }) {
+    if (!sso) throw new Refused('There is no company sign-in here.');
+    const known = roles(me), clean = Object.fromEntries(Object.entries(Object(groups)).map(([r, from]) => [r, Array.isArray(from) ? [...new Set(from.map(g => String(g).trim()).filter(Boolean))] : []]));
+    if (!Object.keys(clean).every(r => known.includes(r) || setting('groups')?.[r])) throw new Refused('There is no such role.');
+    if (JSON.stringify(clean).length > 20000) throw new Refused('These are too many groups.');
+    set('groups', clean);
   },
   limits(me, sent) {
     const limits = Object.fromEntries(['app', 'person'].map(k => [k, sent[k] ?? null]));
@@ -387,7 +405,11 @@ async function company(req, res, path) {
     const who = await finish(origin, req.url.slice(path.length), crumb(req, name)), known = person(one('SELECT * FROM user WHERE sub=?', who.sub));
     if (known?.gone) throw new Refused('An owner has removed you from this app.');
     const id = known?.id ?? addUser(who.name, [], who.sub);
-    if (who.owner && !known?.roles.includes('owner')) run('UPDATE user SET roles=? WHERE id=?', JSON.stringify([...(known?.roles ?? []), 'owner']), id);
+    const before = user(id).roles, after = withGroups(user(id), who.groups, who.owner);
+    if (!same(before, after)) {
+      run('UPDATE user SET roles=? WHERE id=?', JSON.stringify(after), id);
+      run('INSERT INTO log VALUES(?,?,?,?,?,?)', new Date().toISOString(), id, '/sso', id, JSON.stringify(before), JSON.stringify(after));
+    }
     const t = token(id, 2, COMPANY);
     await flush();
     go('/', setCookie(req, cookie(req), t, COMPANY / 1000), setCookie(req, name, '', 0, 'Lax'));
