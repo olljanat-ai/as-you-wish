@@ -1,5 +1,5 @@
 # One app in one container: the framework, and what the repository of this app adds to it in app/ and sources/.
-FROM node:24-alpine
+FROM node:26-alpine
 RUN apk add --no-cache git
 WORKDIR /srv
 COPY package.json package-lock.json ./
