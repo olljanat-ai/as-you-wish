@@ -21,7 +21,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT, own INTEGER);
   CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
-    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT, own INTEGER);
+    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT, own INTEGER, shown TEXT);
+  CREATE TABLE IF NOT EXISTS support(version INTEGER NOT NULL, user TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS spent(month TEXT NOT NULL, version INTEGER NOT NULL, user TEXT NOT NULL, cost INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS reader(id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, may TEXT NOT NULL, at TEXT NOT NULL, used TEXT);
@@ -74,9 +75,19 @@ const pending = u => since(u.version, live()).filter(v => v.user === u.id);
 // Can be shared as it is: nothing everybody has is missing, and nothing of someone else's that the owner took back is in it.
 const fits = id => includes(id, live()) && since(id, live()).every(v => v.user === version(id).user);
 const addVersion = v => run(`INSERT INTO version(${Object.keys(v)}) VALUES(${Object.keys(v).map(() => '?')})`, ...Object.values(v)).lastInsertRowid;
-const openable = (me, id) => {
+
+// A wish others may see: version.shown is the text they see. It differs from the request when this was built again together with a wish that is private.
+const WAITING = ['queued', 'building', 'checking', 'source', 'done'];
+const shownBy = u => all(`SELECT * FROM version WHERE user=? AND shown IS NOT NULL AND state IN (${WAITING.map(s => `'${s}'`)}) ORDER BY id`, u.id).filter(v => !v.source || v.state === 'done').filter(v => v.state !== 'done' || pending(u).some(p => p.id === v.id));
+// A version holds all wishes before it as well, so others can try it only if none of those is private.
+const whole = v => v.state === 'done' && since(v.id, live()).every(x => { const { request, shown } = version(x.id); return request === shown; });
+const supporters = id => one('SELECT count(*) n FROM support s JOIN user u ON u.id=s.user WHERE s.version=? AND NOT u.gone', id).n;
+const tryable = (me, v) => { const u = user(v.user); return !!u && !u.gone && shownBy(u).some(s => s.id === v.id) && whole(v); };
+
+// `made`: it is opened without any real records.
+const openable = (me, id, made) => {
   const v = version(id);
-  if (!v?.app || !(v.user === me.id || isOwner(me) || one('SELECT 1 FROM live WHERE version=?', v.id))) throw new Refused('There is no such version.');
+  if (!v?.app || !(v.user === me.id || isOwner(me) || (made && tryable(me, v)) || one('SELECT 1 FROM live WHERE version=?', v.id))) throw new Refused('There is no such version.');
   return v;
 };
 // The models of all versions anyone has used or is about to: those its author had or `id` builds on, and the private ones of other people.
@@ -131,7 +142,7 @@ function advance(me) {
   // Everybody's version moved on under a private one. Code is not merged: the same wishes are built again on the new version.
   if (me.version && !fits(me.version) && !one(`SELECT 1 FROM version WHERE parent=? AND source=? AND state<>'dropped'`, base, me.version))
     return void build(addVersion({ user: me.id, request: pending(me).map(v => v.request).join('\n\n'), reports: JSON.stringify(pending(me).flatMap(v => JSON.parse(v.reports))),
-      parent: base, source: me.version, state: 'building', app: version(base).app, started }));
+      shown: pending(me).map(v => version(v.id).shown).filter(Boolean).join('\n\n') || null, parent: base, source: me.version, state: 'building', app: version(base).app, started }));
   const next = one(`SELECT id FROM version WHERE user=? AND state='queued' ORDER BY id LIMIT 1`, me.id);
   if (!next) return;
   const parent = me.version ?? base;
@@ -273,6 +284,8 @@ const api = {
       own: me.own && { on: me.own === 2, here: here(me.id) }, broke: me.own === 2 ? null : broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
+      mine: [...pending(me), ...all(`SELECT id, request FROM version WHERE user=? AND state IN ('queued', 'building', 'checking', 'source') AND source IS NULL ORDER BY id`, me.id)].map(v => [v, version(v.id).shown]).map(([v, shown]) => ({ version: v.id, request: v.request, shown: !!shown, part: shown && shown !== v.request ? shown : undefined, supporters: supporters(v.id) })),
+      others: people().filter(p => !p.gone && p.id !== me.id).flatMap(p => shownBy(p).map(v => ({ version: v.id, name: p.name, request: v.shown, supporters: supporters(v.id), mine: !!one('SELECT 1 FROM support WHERE version=? AND user=?', v.id, me.id), ready: whole(v) }))),
       owner: isOwner(me) && {
         roles: roles(me),
         readers: all('SELECT id, name, may, at, used FROM reader ORDER BY at').map(r => ({ ...r, may: JSON.parse(r.may) })), kinds: Object.fromEntries(Object.entries(lawOf(now)[0].kinds).map(([k, d]) => [k, [...Object.keys(d.fields), 'by', 'at']])),
@@ -282,8 +295,8 @@ const api = {
         sources: Object.values(sources).map(({ name, about, at, error, rows, test, testError }) => ({ name, about, at, error, rows, test: test.length, testError })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
-        waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), own: pending(p).some(v => version(v.id).own), note: version(p.version).note,
-          cost: pending(p).reduce((sum, v) => sum + one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE version=?', v.id).n, 0), requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
+        waiting: people().filter(p => pending(p).length).map(p => ({ supporters: Math.max(...pending(p).map(v => supporters(v.id))), user: p.id, name: p.name, version: p.version, ready: fits(p.version), own: pending(p).some(v => version(v.id).own), note: version(p.version).note,
+          cost: pending(p).reduce((sum, v) => sum + one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE version=?', v.id).n, 0), requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })).sort((a, b) => b.supporters - a.supporters),
         history: all('SELECT version, user, at FROM live ORDER BY rowid DESC LIMIT 50').map((l, i, a) => ({ version: l.version, at: l.at, by: l.user && user(l.user).name,
           requests: a[i + 1] ? since(l.version, a[i + 1].version).map(v => v.request) : [] })),
       },
@@ -313,7 +326,23 @@ const api = {
     const bad = failures.slice(0, 10).map(f => quote(String(f).slice(0, 1500), v.id));
     if (bad.length) { run('UPDATE version SET reports=? WHERE id=?', JSON.stringify([...JSON.parse(v.reports), ...bad]), v.id); return void retry(v.id, bad); }
     run(`UPDATE version SET state='done', seen=? WHERE id=?`, v.source ? 1 : 0, v.id);
+    if (v.source) for (const p of pending(me)) run('UPDATE support SET version=? WHERE version=? AND user NOT IN (SELECT user FROM support WHERE version=?)', v.id, p.id, v.id);
     run('UPDATE user SET version=? WHERE id=?', v.id, me.id);
+  },
+  // Nobody sees a wish of someone else unless they show it, one at a time.
+  show(me, { version: id, shown }) {
+    const v = version(id);
+    if (v?.user !== me.id || !WAITING.includes(v.state)) throw new Refused('There is no such wish.');
+    run('UPDATE version SET shown=? WHERE id=?', shown ? v.request : null, v.id);
+    tell('all');
+  },
+  support(me, { version: id, on }) {
+    const v = version(id);
+    if (v?.user === me.id) throw new Refused('This is your own wish.');
+    if (!v?.user || user(v.user).gone || !shownBy(user(v.user)).some(s => s.id === v.id)) throw new Refused('There is no such wish.');
+    run('DELETE FROM support WHERE version=? AND user=?', v.id, me.id);
+    if (on) run('INSERT INTO support VALUES(?,?)', v.id, me.id);
+    tell('all');
   },
   ok: (me, { id }) => { run('UPDATE version SET seen=1 WHERE id=? AND user=?', Number(id), me.id); },
   again: (me, { id }) => { restart(me.id, `'failed'`, Number(id)); },
@@ -336,7 +365,7 @@ const api = {
   // A copy has today's records if it is `real`, made-up ones if it is `filled`, and none otherwise. Test data of other systems is in both of the last two.
   // shortcut: copies all records into memory; copy the file instead when they no longer fit
   copy(me, { version: id, filled, ...sent }) {
-    const v = openable(me, id), { model, checks } = JSON.parse(v.app), key = randomUUID(), real = !!sent.real;
+    const v = openable(me, id, !sent.real), { model, checks } = JSON.parse(v.app), key = randomUUID(), real = !!sent.real;
     const fakes = ['member', 'other', 'owner', ...model.roles].map(p => ({ id: p, name: p[0].toUpperCase() + p.slice(1), roles: ['member', 'other'].includes(p) ? [] : [p] }));
     if (filled) fakes.push({ id: 'gone', name: 'Someone who left', roles: [], gone: true });
     const tests = Object.fromEntries(Object.values(sources).filter(s => s.test.length).map(s => [s.name, s.test]));
@@ -590,7 +619,7 @@ const server = createServer(async (req, res) => {
       if (me && path === '/logo' && brand().logo) return send(200, brand().logo.type, Buffer.from(brand().logo.data, 'base64'), { 'content-type': brand().logo.type, 'content-security-policy': `default-src 'none'; sandbox` });
       if (me && path === '/events') return listen(req, res, me);
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
-      const [csp, html] = await page(openable(me, Number(path.slice(5))), /\?(light|dark)$/.exec(req.url)?.[1]);
+      const [csp, html] = await page(openable(me, Number(path.slice(5)), true), /\?(light|dark)$/.exec(req.url)?.[1]);
       return send(200, 'text/html', html, { 'content-security-policy': csp, 'x-frame-options': 'SAMEORIGIN' });
     }
     // Browsers send this header with every request from a page, and no page can fake it.

@@ -144,10 +144,10 @@ async function share(version, back) {
 }
 const leave = () => { trying?.close(); trying = null; $('stage').classList.remove('copy'); $('as').hidden = true; $('mode').ariaPressed = 'false'; };
 // The same data and people that new versions are tried with, so this is what the AI hears about. Real records are not in it.
-async function testData(as = trying?.as ?? 'member') {
-  const { version } = state, { id, people } = await call('copy', { version, filled: true }), here = people.filter(p => !p.gone), me = here.find(p => p.id === as) ?? here[0];
+async function testData(as = trying?.as ?? 'member', version = trying?.wish ? trying.version : state.version, wish = trying?.wish) {
+  const { id, people } = await call('copy', { version, filled: true }), here = people.filter(p => !p.gone), me = here.find(p => p.id === as) ?? here[0];
   leave();
-  trying = Object.assign(mount($('stage'), version, { me, people, on: { id, as: me.id }, made: true }), { as: me.id });
+  trying = Object.assign(mount($('stage'), version, { me, people, on: { id, as: me.id }, made: true }), { as: me.id, wish });
   opened = Date.now();
   beat();
   $('as').replaceChildren(...here.map(p => el('option', { value: p.id, textContent: `as ${p.id}`, selected: p === me })));
@@ -188,6 +188,7 @@ function news() {
   if (link) return say(`The app wants to open ${link}`, el('a', { className: KEY, href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
   if (trying?.name) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
   if (trying?.error) return say(`This went wrong: ${trying.error}`, button('Ask for a fix', () => { suggest(`This went wrong in the app with test data, as ${trying.as}: ${trying.error}\nIt happened when I `); trying.error = null; }), button('OK', () => { trying.error = null; }));
+  if (trying?.wish) return say(`This is the wish of ${trying.wish}, with test data. Nothing you do here is kept.`, button('Close', leave));
   if (trying && trying.version !== version) return say('A new version is ready.', button('Show it', () => testData(), true));
   if (!trying && !shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
   if (!trying && shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
@@ -218,9 +219,9 @@ function news() {
 // ---- You, and for owners everything else
 
 function panel() {
-  const o = state.owner, key = JSON.stringify([o, links, state.me, state.own]), others = o && o.waiting.filter(w => w.user !== state.me.id).length + o.wanted.length;
-  const label = [!o ? state.me.name : 'Manage', others];
-  if (String(panel.label) !== String(label)) $('manage').replaceChildren(avatar(state.me.name, 'size-7 text-xs'), el('span', { className: 'truncate', textContent: label[0] }), others ? el('span', { className: 'badge badge-key', textContent: `${others} waiting` }) : '');
+  const o = state.owner, key = JSON.stringify([o, links, state.me, state.own, state.mine, state.others]), others = o && o.waiting.filter(w => w.user !== state.me.id).length + o.wanted.length;
+  const label = [!o ? state.me.name : 'Manage', others, state.others.length];
+  if (String(panel.label) !== String(label)) $('manage').replaceChildren(avatar(state.me.name, 'size-7 text-xs'), el('span', { className: 'truncate', textContent: label[0] }), others ? el('span', { className: 'badge badge-key', textContent: `${others} waiting` }) : !o && state.others.length ? el('span', { className: 'badge badge-key', textContent: `${state.others.length} ${state.others.length === 1 ? 'wish' : 'wishes'} to support` }) : '');
   panel.label = label;
   if (panel.key === key || document.activeElement?.matches('dialog textarea, dialog input:not([type=checkbox]), dialog details input')) return;
   panel.key = key;
@@ -230,15 +231,20 @@ function panel() {
     links.own && [el('p', {}, 'Install Claude Code and sign in there once. Save ', el('a', { href: '/my-claude.mjs', download: 'my-claude.mjs', className: 'underline', textContent: 'my-claude.mjs' }), ', and keep this running where you saved it:'), el('code', { className: 'block rounded-lg bg-soft px-3 py-2 wrap-anywhere', textContent: `node my-claude.mjs ${location.origin}` }),
       el('label', { className: 'label' }, 'It asks for this key, which is shown only now. Keep it to yourself.', el('input', { readOnly: true, className: 'field', value: links.own, onfocus: e => e.target.select() }))],
     el('div', { className: ROW }, button(state.own.on ? 'Get a new key' : 'Use my own Claude', async () => { links.own = (await call('own', { on: true })).key; }, !state.own.on), state.own.on && button('Use the one of the app again', async () => { await call('own', { on: false }); delete links.own; })));
-  const you = [el('p', { textContent: `You are signed in as ${state.me.name}.` }), ...(mine ? [mine] : []), button('Sign out', () => confirm(`Sign out on all your devices?${state.sso ? '' : ' To come back you need a new link from an owner.'}`) && call('leave'))];
-  if (!o) return $('content').replaceChildren(...you);
+  const support = n => `${n} ${n === 1 ? 'other supports' : 'others support'} this`;
+  const wishes = [...(state.others.length ? [el('h2', { textContent: 'What others wish for' })] : []), ...state.others.map(w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} wishes` }), el('blockquote', { textContent: w.request }),
+      el('div', { className: ROW }, button(w.mine ? 'Do not support it any more' : 'Support', () => call('support', { version: w.version, on: !w.mine }), !w.mine), w.ready && button('Try it with test data', async () => { await testData('member', w.version, w.name); $('panel').close(); }), el('span', { className: 'text-dim', textContent: `Supporters: ${w.supporters}` })))),
+    ...(state.mine.length ? [el('h2', { textContent: 'Your wishes' })] : []), ...state.mine.map(w => el('article', { className: CARD }, el('blockquote', { textContent: w.request }),
+      el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', checked: w.shown, onchange: e => attempt(() => call('show', { version: w.version, shown: e.target.checked })).then(() => { panel.key = null; }) }), 'Everyone here may read this wish, support it and try it with test data'), w.part && el('p', { className: 'text-dim', textContent: `They see only this part of it, and cannot try it: ${w.part}` }), w.supporters > 0 && el('p', { className: 'text-dim', textContent: support(w.supporters) })))];
+  const you = [el('p', { className: 'mb-3',  textContent: `You are signed in as ${state.me.name}.` }), ...(mine ? [mine] : []), button('Sign out', () => confirm(`Sign out on all your devices?${state.sso ? '' : ' To come back you need a new link from an owner.'}`) && call('leave'))];
+  if (!o) return $('content').replaceChildren(...wishes, el('h2', { textContent: 'You' }), ...you);
 
   const lines = (list, cls, sign) => list.map(t => el('li', { className: cls, textContent: `${sign} ${t}` }));
   const more = (title, list) => list.length > 0 && el('details', {}, el('summary', { textContent: title }), el('ul', {}, list));
   const changes = (w, pick) => [...lines(w.added.filter(pick), 'text-good', 'New:'), ...lines(w.removed.filter(pick), 'text-bad', 'No longer:')], isCheck = t => t.startsWith('Checked: ');
   const waiting = w => {
     const access = changes(w, t => !isCheck(t));
-    return el('article', { className: CARD }, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
+    return el('article', { className: CARD }, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.supporters > 0 && el('p', {}, el('span', { className: 'badge badge-key', textContent: support(w.supporters) })), w.requests.map(r => el('blockquote', { textContent: r })),
       more('Problems their browser reported to the AI', w.reports.map(r => el('li', { textContent: r }))),
       el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}${w.cost ? ` It cost ${dollars(w.cost)}.` : ''}` }),
       w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
@@ -289,7 +295,7 @@ function panel() {
   const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet', s.testError ? el('strong', { textContent: `. Its test data is not used: ${s.testError}` }) : s.test ? `. The AI works with ${s.test} test records.` : '. The AI works with made-up records.');
   const from = o.git && el('p', { className: o.git.error ? '' : 'text-dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
-    el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
+    ...wishes, el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
     o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
     el('h2', { textContent: 'What other systems may read' }), ...o.readers.map(reader), Object.keys(o.kinds).length ? el('details', {}, el('summary', { textContent: 'Give a system read access' }), addReader) : el('p', { className: 'text-dim', textContent: 'The app keeps nothing yet.' }),
     el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' }), groups] : [invite]),

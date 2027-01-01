@@ -125,6 +125,7 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 - A version that runs on real records could in theory signal to one being tried out next to it, for example through timing. Both would have to be written to do that.
 - An approved version acts with the rights of whoever uses it. The rules limit that and the log shows it, but the code itself has been checked only by the AI and by its checks.
 - Every signed-in person can see everyone's name, and can get the AI to tell them about shared wishes. Do not put secrets in a wish.
+- Each wish is built for the one who asked. People can show theirs to others, who can support and try it, but nobody is told when two people ask for the same.
 - The log keeps what people delete.
 - The buttons around the app are in English. The app itself speaks the language of the wish.
 - Tested in Chromium only.

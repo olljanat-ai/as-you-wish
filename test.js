@@ -534,6 +534,42 @@ let all = ''; process.stdin.on('data', d => { all += d; }).on('end', () => { con
     assert.equal((await get('/read/expense.json', key))[0], 401);
   });
 
+  test('lets people show a wish to others, who can support and try it but get nothing by that', async t => {
+    const w = await world(t, ({ request, model }) => (request === 'expenses' ? EXAMPLE : answer({ note: request, js: `${EXPENSES.js}\n// ${request}` }))), [anna, bob, mia] = await Promise.all(['Anna', 'Bob', 'Mia'].map(w.person));
+    await w.owner.ask('expenses'); await w.share();
+    await anna.save('expense', { title: 'Secret trip', amount: 1, status: 'sent' });
+    await anna.ask('first'); await anna.ask('second'); await mia.ask('mine');
+    const others = async who => (await who.call('state')).others, { mine } = await anna.call('state'), [one, two] = mine;
+    assert.deepEqual([await others(bob), mine.map(m => m.request)], [[], ['first', 'second']], 'nothing is shown by itself');
+    await assert.rejects(bob.call('show', { version: two.version, shown: true }), /no such wish/);
+    await assert.rejects(bob.call('support', { version: two.version, on: true }), /no such wish/);
+    await assert.rejects(bob.call('copy', { version: two.version, filled: true }), /no such version/);
+    await anna.call('show', { version: two.version, shown: true });
+    assert.deepEqual(await others(bob), [{ version: two.version, name: 'Anna', request: 'second', supporters: 0, mine: false, ready: false }]);
+    await assert.rejects(bob.call('copy', { version: two.version, filled: true }), /no such version/, 'it is built on one that is private');
+    await anna.call('show', { version: one.version, shown: true });
+    assert.equal((await others(bob))[1].ready, true);
+    const { id } = await bob.call('copy', { version: two.version, filled: true });
+    assert.ok((await bob.rows('expense', { id, as: 'manager' })).every(r => r.title !== 'Secret trip'));
+    await assert.rejects(bob.call('copy', { version: two.version, real: true }), /no such version/, 'never on real records');
+    assert.equal((await fetch(`${w.url}/app/${two.version}`, { headers: { cookie: bob.cookie } })).status, 200);
+    for (const who of [bob, bob, mia]) await who.call('support', { version: two.version, on: true });
+    await assert.rejects(anna.call('support', { version: two.version, on: true }), /your own/);
+    assert.equal((await others(mia)).find(o => o.version === two.version).supporters, 2);
+    assert.deepEqual([(await bob.call('state')).version, (await bob.rows('expense')).length], [(await w.owner.call('state')).version, 0], 'supporting changes nothing for them');
+    assert.deepEqual((await w.owner.call('state')).owner.waiting.map(x => [x.name, x.supporters]), [['Anna', 2], ['Mia', 0]]);
+
+    await w.owner.ask('newer'); await w.share(); // now Anna's wishes are built again on top of that
+    const again = await until(async () => { const s = await anna.settled(); return s.mine.length === 1 && s.mine[0]; }, 'built again');
+    assert.deepEqual([again.shown, again.supporters], [true, 2], 'and stay shown and supported');
+    await w.owner.ask('newest'); await mia.settled(); await anna.ask('private one');
+    await w.share();
+    await until(async () => (await anna.settled()).mine.length === 1, 'built again with a private one');
+    assert.deepEqual((await others(bob)).filter(o => o.name === 'Anna').map(o => [o.request.includes('private'), o.ready]), [[false, false]], 'but never the private one');
+    await w.share(anna);
+    assert.deepEqual((await others(bob)).filter(o => o.name === 'Anna'), [], 'gone once everyone has it');
+  });
+
   test('asks people before a wish shows the AI what is stored', async t => {
     const w = await world(t);
     await w.owner.ask('The Owner handles expenses'); await w.share();
@@ -1156,6 +1192,23 @@ describe('the browser', { concurrency: 3 }, () => {
     await w.owner.call('brand', { name: '', color: null, logo: null });
     await anna.getByText('Expenses', { exact: true }).first().waitFor();
     await until(async () => await colour(send).catch(() => 0) === 'rgb(67, 56, 202)', 'back to how it was');
+  });
+
+  test('lets someone support and try the wish of another person', async t => {
+    const w = await world(t, ({ request }) => (request === 'expenses' ? EXAMPLE : answer({ js: `${EXPENSES.js}\ndocument.body.append("Brighter")` })));
+    await w.owner.ask('expenses'); await w.share();
+    const anna = await w.person('Anna'), bob = await visit((await w.link('Bob')).url);
+    await anna.ask('brighter please');
+    await anna.call('show', { version: (await anna.call('state')).mine[0].version, shown: true });
+    await bob.button('Bob 1 wish to support').click();
+    await bob.getByRole('button', { name: 'Support', exact: true }).click();
+    await bob.getByText('Supporters: 1').waitFor();
+    await bob.button('Try it with test data').click();
+    await bob.said('This is the wish of Anna, with test data');
+    await bob.app.getByText('Brighter').waitFor();
+    await bob.button('Close').last().click();
+    await bob.app.getByText('Nothing yet').waitFor();
+    assert.equal(await bob.app.getByText('Brighter').count(), 0);
   });
 
   test('gets people out of a version that never ends', async t => {
