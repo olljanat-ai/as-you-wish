@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { EMPTY, apply, names, review, taken, think } from './ai.js';
+import { colours, image } from './brand.js';
 import { mirror } from './db.js';
 import { readApp, repository } from './git.js';
 import { mayRead, metrics } from './health.js';
@@ -95,6 +96,8 @@ const rejoin = u => { if (u.version && !pending(u).length) { run('UPDATE user SE
 // What owners have set under Manage.
 const setting = name => { const s = one('SELECT value FROM setting WHERE name=?', name); return s && JSON.parse(s.value); };
 const set = (name, value) => { run('INSERT INTO setting VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value', name, JSON.stringify(value)); };
+
+const brand = () => setting('brand') ?? {};
 
 // What the AI costs, in millionths of a dollar. Every call counts, also those that came to nothing.
 const month = () => new Date().toISOString().slice(0, 7);
@@ -266,7 +269,7 @@ const api = {
     const now = live(), mine = me.version ?? now, first = which => one(`SELECT * FROM version WHERE user=? AND ${which} ORDER BY id LIMIT 1`, me.id);
     const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined', 'source') AND NOT seen`);
     return {
-      me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
+      me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: brand().name || lawOf(mine)[0].name, brand: brand().v ?? 0, logo: !!brand().logo, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
       own: me.own && { on: me.own === 2, here: here(me.id) }, broke: me.own === 2 ? null : broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
@@ -275,7 +278,7 @@ const api = {
         readers: all('SELECT id, name, may, at, used FROM reader ORDER BY at').map(r => ({ ...r, may: JSON.parse(r.may) })), kinds: Object.fromEntries(Object.entries(lawOf(now)[0].kinds).map(([k, d]) => [k, [...Object.keys(d.fields), 'by', 'at']])),
         people: people().filter(p => !p.gone).map(({ id, name, roles, own }) => ({ id, name, roles, own: !!own })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
-        groups: sso ? setting('groups') ?? {} : undefined, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
+        groups: sso ? setting('groups') ?? {} : undefined, look: { name: brand().name ?? '', color: brand().color ?? null }, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
         sources: Object.values(sources).map(({ name, about, at, error, rows, test, testError }) => ({ name, about, at, error, rows, test: test.length, testError })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
@@ -415,6 +418,12 @@ const owners = {
     run('DELETE FROM session WHERE user=? AND link=3', u.id);
     if (u.own === 2) restart(u.id, `'building'`);
   },
+  // What is left out stays as it is.
+  brand(me, { name, color, logo }) {
+    const old = brand();
+    if (color != null && !colours(color)) throw new Refused('The colour must be written like #4338ca.');
+    set('brand', { v: (old.v ?? 0) + 1, name: name === undefined ? old.name : name && text(name, 60), color: color === undefined ? old.color : color, logo: logo === undefined ? old.logo : logo && image(logo) });
+  },
   // `may`: { kind: [fields] }. The log keeps who made it, and each time it is used.
   addReader(me, { name, may }) {
     const { kinds } = lawOf(live())[0], chosen = Object.entries(Object(may)).filter(([, fields]) => fields?.length), key = randomBytes(32).toString('base64url'), id = randomUUID();
@@ -451,7 +460,7 @@ async function refresh(s) {
 const file = name => readFileSync(new URL('web/' + name, import.meta.url), 'utf8');
 const FRAME = file('frame.js');
 const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/my-claude.mjs': ['text/javascript', file('my-claude.mjs')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
-const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
+const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 // Code written by the AI gets a screen and nothing else. It cannot reach any server, this one included, nor see who is signed in.
 // The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
 const LOCKED = scripts => `sandbox allow-scripts allow-forms; default-src 'none'; script-src ${scripts.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ')}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'`;
@@ -459,7 +468,7 @@ const LOCKED = scripts => `sandbox allow-scripts allow-forms; default-src 'none'
 // `look`: 'light' or 'dark' whatever the device prefers, to try a version in both.
 async function page(v, look) {
   const html = look ? `<html style="color-scheme:${look}" ` : '<html ', forced = css => (look ? css.replace(/\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/g, (s, l) => (l === look ? '(min-width: 0)' : '(max-width: 0)')) : css);
-  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html>${html}lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${usesTailwind(page) ? `<style>${forced(await styles(`${page}\n${js}`))}</style>` : ''}<script>${FRAME}</script><body>${forced(page)}\n`;
+  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html>${html}lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${usesTailwind(page) ? `<style>${forced(await styles(`${page}\n${js}`))}${colours(brand().color)}</style>` : ''}<script>${FRAME}</script><body>${forced(page)}\n`;
   // What HTML would read differently from how it is written here would change the hash, or end the script early.
   const code = `start(async (app, h) => {\n${js.replace(/\r\n?/g, '\n').replaceAll('\0', '').replace(/<(?=\/script|!--)/gi, '\\x3c')}\n})`;
   return [LOCKED([FRAME, code]), `${top}<script id="js" data-line="${top.split('\n').length}">${code}</script>`];
@@ -576,6 +585,9 @@ const server = createServer(async (req, res) => {
     }
     const me = signedIn(req);
     if (req.method === 'GET') {
+      // Only for people who have signed in: others need not know whose app this is.
+      if (me && path === '/brand.css') return send(200, 'text/css', colours(brand().color));
+      if (me && path === '/logo' && brand().logo) return send(200, brand().logo.type, Buffer.from(brand().logo.data, 'base64'), { 'content-type': brand().logo.type, 'content-security-policy': `default-src 'none'; sandbox` });
       if (me && path === '/events') return listen(req, res, me);
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
       const [csp, html] = await page(openable(me, Number(path.slice(5))), /\?(light|dark)$/.exec(req.url)?.[1]);
@@ -596,7 +608,7 @@ const server = createServer(async (req, res) => {
     if (!act) return reply(404, { error: 'Not found' });
     if (privileged && !isOwner(me)) throw new Refused('Only an owner can do this.');
     const result = act(me, sent);
-    if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? sent.id ?? result?.user), JSON.stringify(sent));
+    if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? sent.id ?? result?.user), JSON.stringify(sent, (k, v) => (k === 'logo' && v ? `a picture of ${String(v).length} characters` : v)));
     if (privileged) tell('all'); else if (!['state', 'list', 'save', 'remove', 'copy'].includes(name)) tell(me.id);
     reply(200, result);
   } catch (e) {

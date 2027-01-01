@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import tedious from 'tedious';
 import { EMPTY, PROMPT, apply, review } from './ai.js';
+import { colours, contrast, readable, token } from './brand.js';
 import { styles } from './tailwind.js';
 import { readApp } from './git.js';
 import { checkValue, facts, problems, samples } from './rules.js';
@@ -196,6 +197,15 @@ describe('rules', () => {
     'expense: everyone can add it, with status “sent”.',
     'expense: anyone with the role manager can change status, when status is “sent”, setting status to “approved” or “rejected”, but not the person who added it.',
     'expense: the person who added it can delete it, when status is “sent”.']));
+
+  test('make every accent colour readable, in light and in dark', () => {
+    for (const colour of ['#ffff00', '#000000', '#ffffff', '#00ff00', '#ff0000', '#0000ff', '#7f7f7f', '#4338ca', '#e8590c', ...Array.from({ length: 200 }, (_, i) => `#${(i * 83886).toString(16).padStart(6, '0')}`)]) for (const dark of [false, true]) {
+      const [key, on] = readable(colour, dark);
+      for (const [a, b] of [[key, token('back', dark)], [key, token('panel', dark)], [key, token('soft', dark)], [on, key]]) assert.ok(contrast(a, b) >= 4.5, `${colour} became ${key}: ${a} on ${b}`);
+    }
+    assert.equal(readable('#4338ca', false)[0], '#4338ca', 'one that is fine stays as it is');
+    for (const bad of ['red', '#fff', '#12345g', '}body{display:none', null]) assert.equal(colours(bad), '');
+  });
 
   test('make up records of every shape people could have saved', () => {
     const fields = { shop: { type: 'ref', to: 'shop', required: true }, mood: { type: 'choice', of: ['good', 'bad'], required: true }, day: { type: 'date' }, left: { type: 'time' }, paid: { type: 'bool' },
@@ -1125,6 +1135,27 @@ describe('the browser', { concurrency: 3 }, () => {
     await page.button('Test data').click();
     await page.app.getByText('Nothing yet').waitFor();
     assert.equal(await page.getByLabel('See it as').isVisible(), false);
+  });
+
+  test('wears the name, colour and logo an owner gives it, at once and for everyone', async t => {
+    const w = await world(t), PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await w.owner.ask('expenses'); await w.share();
+    const anna = await visit((await w.link('Anna')).url), person = await w.person('Bob'), colour = where => where.evaluate(e => getComputedStyle(e).backgroundColor);
+    await anna.app.getByText('Nothing yet').waitFor();
+    const send = anna.app.getByRole('button', { name: 'Send' });
+    assert.equal(await colour(send), 'rgb(67, 56, 202)');
+    await assert.rejects(person.call('brand', { color: '#ff0000' }), /Only an owner/);
+    for (const bad of [{ color: 'red' }, { color: '#ff0000;}' }, { logo: Buffer.from('<svg onload="alert(1)"/>').toString('base64') }, { logo: 'x' }, { name: 'x'.repeat(61) }]) await assert.rejects(w.owner.call('brand', bad));
+    await w.owner.call('brand', { name: 'Kallio', color: '#8a1c1c', logo: PNG });
+    await anna.getByText('Kallio', { exact: true }).waitFor();
+    await until(async () => await colour(send).catch(() => 0) === 'rgb(138, 28, 28)', 'the app has the colour');
+    await until(async () => await colour(anna.button('Send')) === 'rgb(138, 28, 28)', 'the page around it too');
+    assert.equal(await until(() => anna.locator('#logo img').evaluate(i => i.naturalWidth), 'the logo is there'), 1);
+    assert.deepEqual([(await fetch(`${w.url}/logo`)).status, (await fetch(`${w.url}/brand.css`)).status], [404, 404], 'strangers see nothing of it');
+    assert.ok(!JSON.stringify(await w.sql('SELECT after FROM app_log')).includes(PNG), 'the log does not keep pictures');
+    await w.owner.call('brand', { name: '', color: null, logo: null });
+    await anna.getByText('Expenses', { exact: true }).first().waitFor();
+    await until(async () => await colour(send).catch(() => 0) === 'rgb(67, 56, 202)', 'back to how it was');
   });
 
   test('gets people out of a version that never ends', async t => {

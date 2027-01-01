@@ -42,7 +42,7 @@ function mount(box, version, { me, people, on, mode = 'use', made, wide }) {
   frame.setAttribute('sandbox', 'allow-scripts allow-forms');
   frame.classList.toggle('wide', !!wide);
   const { port1: port, port2 } = new MessageChannel();
-  const it = { version, frame, roles: String(me.roles), dirty: false, tick: 0, send: m => port.postMessage(m), close: () => { port.close(); frame.remove(); },
+  const it = { version, frame, brand: state.brand, roles: String(me.roles), dirty: false, tick: 0, send: m => port.postMessage(m), close: () => { port.close(); frame.remove(); },
     run: steps => new Promise(done => { it.done = done; port.postMessage({ steps }); setTimeout(done, 60000, 'it did not finish within a minute'); }) };
   // Nothing happens to people's data unless a person is doing something in the app, however its code is written. Browsers let a click count
   // for 5 seconds and for the whole page, so one on the buttons around the app must not help a version that has just opened.
@@ -273,6 +273,14 @@ function panel() {
     el('label', { className: 'label' }, 'Which system is it for?', el('input', { className: 'field', name: 'system', required: true, maxLength: 60 })),
     Object.entries(o.kinds).map(([kind, fields]) => el('fieldset', { className: ROW }, el('legend', { className: 'text-sm font-medium', textContent: kind }), fields.map(f => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', name: kind, value: f }), { by: 'who added it', at: 'when it was added' }[f] ?? f)))),
     el('div', {}, el('button', { className: 'btn', textContent: 'Make a key' })));
+  const logoOf = async file => { const bytes = new Uint8Array(await file.arrayBuffer()); let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+  const look = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const { called, color, logo } = e.target.elements; document.activeElement.blur();
+    attempt(async () => { await call('brand', { name: called.value, color: color.touched || o.look.color ? color.value : undefined, logo: logo.files[0] && await logoOf(logo.files[0]) }); }); } },
+    el('div', { className: 'grid gap-3 sm:grid-cols-2' }, el('label', { className: 'label' }, 'Name', el('input', { className: 'field', name: 'called', maxLength: 60, value: o.look.name, placeholder: state.name })),
+      el('label', { className: 'label' }, 'Colour', el('input', { className: 'field h-11 p-1', name: 'color', type: 'color', value: o.look.color ?? '#4338ca', onchange: e => { e.target.touched = true; } }))),
+    el('label', { className: 'label' }, 'Logo (PNG, JPEG or WebP, up to 300 KB)', el('input', { className: 'field', name: 'logo', type: 'file', accept: 'image/png,image/jpeg,image/webp' })),
+    el('p', { className: 'text-dim', textContent: 'A colour that would be hard to read is made darker or lighter until it is not.' }),
+    el('div', { className: ROW }, el('button', { className: 'btn', textContent: 'Use this look' }), button('Back to the usual look', () => call('brand', { name: '', color: null, logo: null }))));
   const dollars = n => `about ${(n / 1e6).toLocaleString('en', { style: 'currency', currency: 'USD' })}`;
   const limit = (name, label) => el('label', { className: 'label' }, label, el('input', { className: 'field', name, type: 'number', min: 0, step: 'any', placeholder: 'No limit', value: o.limits[name] ?? '' }));
   const limits = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const { app, person } = e.target.elements, n = x => x.value === '' ? null : Number(x.value); document.activeElement.blur(); attempt(() => call('limits', { app: n(app), person: n(person) })); } },
@@ -287,6 +295,7 @@ function panel() {
     el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' }), groups] : [invite]),
     ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
     el('h2', { textContent: 'What wishes cost' }), limits,
+    el('h2', { textContent: 'Name, colour and logo' }), look,
     el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { className: 'card divide-y divide-line px-4 py-0' }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
 }
 
@@ -323,11 +332,20 @@ async function update() {
 async function refresh() {
   if (!state || document.hidden) return;
   document.title = $('name').textContent = state.name;
-  $('logo').textContent = [...state.name.trim()][0] ?? '';
+  if (refresh.brand !== state.brand) {
+    refresh.brand = state.brand;
+    $('brand').href = `/brand.css?${state.brand}`;
+  }
+  const mark = state.logo ? `/logo?${state.brand}` : [...state.name.trim()][0] ?? '';
+  if (refresh.mark !== mark) {
+    refresh.mark = mark;
+    $('logo').replaceChildren(state.logo ? el('img', { src: mark, alt: '', className: 'size-full object-contain' }) : mark);
+    for (const c of ['bg-key', 'rounded-lg']) $('logo').classList.toggle(c, !state.logo);
+  }
   $('own').hidden = !state.personal;
   $('bar').hidden = $('foot').hidden = false;
   if (!trying) {
-    const old = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles);
+    const old = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles) || shown.brand !== state.brand;
     if (old && froze !== state.version && !(shown && (shown.dirty || document.activeElement === shown.frame))) swap();
     else if (shown?.tick && shown.tick !== state.tick) { shown.tick = state.tick; shown.send({ changed: true }); }
   }

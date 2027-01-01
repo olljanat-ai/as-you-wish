@@ -62,6 +62,10 @@ Works with any OpenID Connect provider, such as Entra ID, Okta, Google or Keyclo
 - **Only use a provider where people cannot choose their own email address**, because that is what makes someone an owner. An address the provider marks as not verified does not count.
 - **If sign-in is broken**, `docker kill -s USR2 club` prints a link for an owner in the log. It works once, within an hour.
 
+## Name, colour and logo
+
+An owner sets them under **Manage → Name, colour and logo**, and everyone sees them at once. Buttons and links in the app take the colour too. If it would be hard to read, the nearest one that is not is used, one for light and one for dark mode. The sign-in page stays plain, so that strangers do not learn whose app this is. This is kept in the database, not in Git.
+
 ## People with their own Claude subscription
 
 Someone who pays for Claude can use that for their wishes. Nothing then goes through the key of the app, and it costs the app nothing.
