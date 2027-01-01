@@ -33,13 +33,14 @@ let froze = Date.now() - at > 2500 ? Number(last) : 0;
 
 // The AI must not see people's records. What comes out of a version that runs on them could carry them along, however its code is written.
 // So all of it goes through here, and what is left is one of these phrases and the number of a line in the script.
-const PHRASES = ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'the script did not start', 'this has no label or aria-label', 'the page is wider than the screen', 'not possible here', 'only work right after a click'];
+const PHRASES = ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'the script did not start', 'this has no label or aria-label', 'the page is wider than the screen', 'this text is hard to read', 'this is too small to touch', 'nothing shows that this has the focus', 'this dialog cannot be closed', 'not possible here', 'only work right after a click'];
 const safe = text => (PHRASES.find(p => String(text).includes(p)) ?? 'an error') + (/ in line \d{1,4} of the script/.exec(text)?.[0] ?? '');
 
 // mode: 'use' by a person, 'idle' to see what it does by itself, 'driven' by a check. `made`: it only gets made-up records.
-function mount(box, version, { me, people, on, mode = 'use', made }) {
-  const frame = el('iframe', { title: state.name, src: `/app/${version}` });
+function mount(box, version, { me, people, on, mode = 'use', made, wide }) {
+  const trial = made && mode !== 'use', frame = el('iframe', { title: state.name, src: `/app/${version}${trial ? (wide ? '?dark' : '?light') : ''}` });
   frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+  frame.classList.toggle('wide', !!wide);
   const { port1: port, port2 } = new MessageChannel();
   const it = { version, frame, roles: String(me.roles), dirty: false, tick: 0, send: m => port.postMessage(m), close: () => { port.close(); frame.remove(); },
     run: steps => new Promise(done => { it.done = done; port.postMessage({ steps }); setTimeout(done, 60000, 'it did not finish within a minute'); }) };
@@ -92,7 +93,7 @@ function swap() {
 // Tries a version the way people will use it: opens it as everyone it knows on made-up records, and runs every check from the beginning.
 // The AI gets to know what went wrong there. Only if nothing did, it is opened on a copy of today's records. What goes wrong then is `real`, and not for the AI.
 // The browser that does this belongs to the person who would suffer if it was done badly.
-// shortcut: one check after another; run a few at a time when an app has so many that people notice
+// A few at a time, so that people wait less. Each has its own copy of the records.
 async function check(version) {
   const bad = [], box = $('preview');
   const visit = async (label, steps, who) => {
@@ -107,8 +108,8 @@ async function check(version) {
   box.hidden = false;
   try {
     const made = await call('copy', { version, filled: true });
-    for (const me of made.people.filter(p => !p.gone && p.id !== 'other')) await visit(`With made-up records, as ${me.id}`, [], { me, people: made.people, on: { id: made.id, as: me.id }, mode: 'idle', made: true });
-    for (const [name, steps] of Object.entries(made.checks)) {
+    const todo = made.people.filter(p => !p.gone && p.id !== 'other').flatMap(me => [false, true].map(wide => () => visit(`With made-up records, as ${me.id}${wide ? ', on a wide screen in dark mode' : ''}`, [], { me, people: made.people, on: { id: made.id, as: me.id }, mode: 'idle', made: true, wide })));
+    for (const [name, steps] of Object.entries(made.checks)) todo.push(async () => {
       const { id, people } = await call('copy', { version });
       let as = 'member', part = [];
       for (const step of [...steps, ['as']]) {
@@ -116,7 +117,8 @@ async function check(version) {
         if (part.length && !await visit(`Check "${name}", as ${as}`, part, { me: people.find(p => p.id === as), people, on: { id, as }, mode: 'driven', made: true })) break;
         [as, part] = [step[1], []];
       }
-    }
+    });
+    await Promise.all(Array.from({ length: 4 }, async () => { try { while (todo.length) await todo.shift()(); } catch (e) { todo.length = 0; throw e; } }));
     if (bad.length) return { bad };
     testing = `${version} real`;
     beat();

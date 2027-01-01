@@ -9,7 +9,8 @@
 #stage.copy iframe:not(:last-child) { @apply invisible; }
 #news:not(:has(p:not(:empty))) { @apply hidden; }
 #ask:has(#request:placeholder-shown) + #hint { @apply hidden; } /* not by focus: then the buttons would move away under a click */
-#preview iframe { @apply h-[700px] w-[390px] origin-top-left scale-35; } /* the version being tried is shown small, at the size of a phone */
+#preview iframe { @apply absolute top-0 left-0 h-[700px] w-[390px] origin-top-left scale-35; }
+#preview iframe.wide { @apply h-[2290px] w-[1280px] scale-[.107]; } /* the version being tried is shown small, at the size of a phone */
 @media (prefers-reduced-motion: no-preference) {
   #panel[open] { @apply transition-transform duration-200; @starting-style { @apply translate-x-full; } }
 }

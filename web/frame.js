@@ -115,12 +115,75 @@ const start = (() => {
     const wide = [...document.body.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).at(-1);
     must(false, `the page is wider than the screen because of ${wide ? show(wide) : 'its margins'}`);
   };
+
+  // What people with weak eyes, without a mouse or with thick fingers run into. Where the answer is not certain, nothing is said: a false alarm costs a whole round with the AI.
+  const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), colours = new Map();
+  const rgba = c => { if (!colours.has(c)) { paint.clearRect(0, 0, 1, 1); paint.fillStyle = c; paint.fillRect(0, 0, 1, 1); const d = paint.getImageData(0, 0, 1, 1).data; colours.set(c, [d[0], d[1], d[2], d[3] / 255]); } return colours.get(c); };
+  const over = ([r, g, b, a], [R, G, B]) => [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a), 1];
+  const light = c => { const [r, g, b] = c.map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  // The colour behind a text, or nothing if a picture, a gradient or something lying on top makes that unclear.
+  const behind = (e, box) => {
+    const up = []; for (let x = e; x; x = x.parentElement) up.push(x);
+    const loose = up.findIndex(x => ['absolute', 'fixed', 'sticky'].includes(getComputedStyle(x).position)), solid = up.findIndex(x => rgba(getComputedStyle(x).backgroundColor)[3] === 1);
+    let stack = up;
+    if (loose >= 0 && (solid < 0 || loose < solid)) {
+      const all = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (!all.includes(e)) return;
+      stack = all.slice(all.indexOf(e));
+    }
+    const layers = [];
+    for (const x of stack) { const s = getComputedStyle(x), c = rgba(s.backgroundColor); if (s.backgroundImage !== 'none' || s.filter !== 'none' || s.opacity !== '1' || x.matches('img,video,canvas,svg')) return; layers.push(c); if (c[3] === 1) break; }
+    return layers.reverse().reduce((below, c) => over(c, below), rgba('canvas'));
+  };
+  const faint = () => {
+    const walk = document.createTreeWalker([...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body, NodeFilter.SHOW_TEXT), seen = new Set();
+    while (walk.nextNode()) {
+      const e = walk.currentNode.parentElement;
+      if (!walk.currentNode.data.trim() || seen.has(e) || seen.size > 2000 || e.closest('script,style,template,option,svg,[aria-hidden=true],:disabled,[aria-disabled=true],label:has(:disabled)') || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      seen.add(e);
+      const range = document.createRange(); range.selectNodeContents(walk.currentNode);
+      const box = range.getBoundingClientRect(), s = getComputedStyle(e);
+      if (box.width < 2 || box.height < 2 || e.getBoundingClientRect().width < 2) continue; // only there for screen readers
+      const back = behind(e, box), size = parseFloat(s.fontSize), need = size >= 24 || (size >= 18.66 && s.fontWeight >= 600) ? 3 : 4.5;
+      if (back && contrast(over(rgba(s.color), back), back) < need - 0.05) return `${show(e)}, “${walk.currentNode.data.trim().slice(0, 40)}”, with a contrast of ${contrast(over(rgba(s.color), back), back).toFixed(1)} instead of ${need}`;
+    }
+  };
+  const tiny = () => {
+    const area = e => { const all = [e, ...(e.labels ?? [])].map(x => x.getBoundingClientRect()); return { l: Math.min(...all.map(r => r.left)), t: Math.min(...all.map(r => r.top)), r: Math.max(...all.map(r => r.right)), b: Math.max(...all.map(r => r.bottom)) }; };
+    const all = visible(CONTROL).filter(e => !e.disabled && getComputedStyle(e).display !== 'inline').map(e => [e, area(e)]).filter(([, a]) => a.r - a.l > 1 && a.b - a.t > 1).slice(0, 500);
+    // A small one is fine if nothing else is so near that a finger could hit that instead.
+    return all.find(([e, a]) => { if (a.r - a.l >= 24 && a.b - a.t >= 24) return false; const x = (a.l + a.r) / 2, y = (a.t + a.b) / 2;
+      return all.some(([o, b]) => o !== e && !o.contains(e) && !e.contains(o) && Math.hypot(Math.max(b.l - x, x - b.r, 0), Math.max(b.t - y, y - b.b, 0)) < 12); })?.[0];
+  };
+  // Read from the classes, because a browser does not show the focus in a frame nobody is using. What look.css shows is only lost where a class takes it away.
+  const unfocused = () => visible(`${CONTROL},${FIELD}`).find(e => /(^|[\s:])outline-(none|hidden|0)(\s|$)/.test(e.getAttribute('class')) &&
+    ![e, e.parentElement, e.parentElement?.parentElement].some(x => /(^|[\s-])(focus|focus-visible|focus-within|has-\[:focus[^\]]*\]):(?!outline-(none|hidden|0)(\s|$))/.test(x?.getAttribute('class') ?? '')));
+  const trapped = async () => {
+    const d = [...document.querySelectorAll('dialog[open],[role=dialog]')].filter(e => e.checkVisibility({ visibilityProperty: true })).at(-1);
+    if (!d) return;
+    if (d.matches('dialog:modal') && d.getAttribute('closedby') !== 'none' && d.dispatchEvent(new Event('cancel', { cancelable: true }))) return; // then the browser closes it
+    (d.contains(document.activeElement) ? document.activeElement : d).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    if (d.isConnected && d.checkVisibility({ visibilityProperty: true }) && !(d.tagName === 'DIALOG' && !d.open)) return d;
+  };
+  const looks = async () => {
+    const text = faint(), small = tiny();
+    must(!text, `this text is hard to read: ${text}`);
+    must(!small, `this is too small to touch, make it at least 24 pixels wide and high: ${small && show(small)}`);
+  };
   const run = async steps => {
     let doing = 'opening the app';
     try {
       must(await until(() => code), 'the script did not start: something in <page> is left open');
-      await sleep(50); await settle(); tidy();
-      for (const [word, ...args] of steps) { doing = `${word} ${args.join(' = ')}`; await STEP[word](...args); await settle(); tidy(); }
+      document.head.append(h('style', {}, '*, ::before, ::after, ::backdrop { transition: none !important; animation-duration: 0s !important; }')); // or colours are seen halfway
+      await sleep(50); await settle(); tidy(); await looks();
+      for (const [word, ...args] of steps) { doing = `${word} ${args.join(' = ')}`; await STEP[word](...args); await settle(); tidy(); await looks(); }
+      doing = 'using only the keyboard';
+      const blind = unfocused(), stuck = await trapped();
+      must(!blind, `nothing shows that this has the focus: ${blind && show(blind)}`);
+      must(!stuck, `this dialog cannot be closed with the Escape key: ${stuck && show(stuck)}`);
+      must(!errors.length, errors[0]);
     } catch (e) { return `${doing}: ${errors[0] ?? e.message}. On the screen: ${screen().replace(/\s+/g, ' ').trim().slice(0, 600)}`; }
   };
 

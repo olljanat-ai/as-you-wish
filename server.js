@@ -456,8 +456,10 @@ const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-
 // The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
 const LOCKED = scripts => `sandbox allow-scripts allow-forms; default-src 'none'; script-src ${scripts.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ')}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'`;
 
-async function page(v) {
-  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html><html lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${usesTailwind(page) ? `<style>${await styles(`${page}\n${js}`)}</style>` : ''}<script>${FRAME}</script><body>${page}\n`;
+// `look`: 'light' or 'dark' whatever the device prefers, to try a version in both.
+async function page(v, look) {
+  const html = look ? `<html style="color-scheme:${look}" ` : '<html ', forced = css => (look ? css.replace(/\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/g, (s, l) => (l === look ? '(min-width: 0)' : '(max-width: 0)')) : css);
+  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html>${html}lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${usesTailwind(page) ? `<style>${forced(await styles(`${page}\n${js}`))}</style>` : ''}<script>${FRAME}</script><body>${forced(page)}\n`;
   // What HTML would read differently from how it is written here would change the hash, or end the script early.
   const code = `start(async (app, h) => {\n${js.replace(/\r\n?/g, '\n').replaceAll('\0', '').replace(/<(?=\/script|!--)/gi, '\\x3c')}\n})`;
   return [LOCKED([FRAME, code]), `${top}<script id="js" data-line="${top.split('\n').length}">${code}</script>`];
@@ -576,7 +578,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (me && path === '/events') return listen(req, res, me);
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
-      const [csp, html] = await page(openable(me, Number(path.slice(5))));
+      const [csp, html] = await page(openable(me, Number(path.slice(5))), /\?(light|dark)$/.exec(req.url)?.[1]);
       return send(200, 'text/html', html, { 'content-security-policy': csp, 'x-frame-options': 'SAMEORIGIN' });
     }
     // Browsers send this header with every request from a page, and no page can fake it.

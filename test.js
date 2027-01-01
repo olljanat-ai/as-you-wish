@@ -907,6 +907,26 @@ describe('the browser', { concurrency: 3 }, () => {
     for (const page of [free, blocked]) await page.locator(`#stage iframe[src="/app/${version}"]`).waitFor();
   });
 
+  test('sends an app back that is hard to read, to touch or to use without a mouse', async t => {
+    const FAULTS = {
+      faint: [`h('p', { className: 'text-[#9aa0aa]' }, 'Pale words')`, /as member: .*this text is hard to read: .*Pale words.*contrast of 2\.\d instead of 4\.5/],
+      dark: [`h('p', { className: 'bg-white' }, 'Gone at night')`, /in dark mode: .*this text is hard to read: .*Gone at night/],
+      tiny: [`h('div', { className: 'flex' }, h('button', { className: 'size-3', ariaLabel: 'A', 'aria-label': 'A' }), h('button', { className: 'size-3', 'aria-label': 'B' }))`, /too small to touch/],
+      focus: [`h('button', { className: 'p-4 outline-none' }, 'Plain')`, /using only the keyboard: nothing shows that this has the focus: <button/],
+      trap: [`h('button', { className: 'btn', onclick: () => { const d = h('dialog', { className: 'modal', oncancel: e => e.preventDefault() }, 'Stuck'); document.body.append(d); d.showModal(); } }, 'Open it')`, /Check "Opens".*cannot be closed with the Escape key: <dialog/],
+      fine: [`h('p', { className: 'text-dim' }, 'Quiet words', h('button', { className: 'btn', onclick: () => { const d = h('dialog', { className: 'modal' }, 'Fine'); document.body.append(d); d.showModal(); } }, 'Open it'))`],
+    };
+    const told = {}, w = await world(t, ({ request, problems }) => { if (request === 'expenses') return EXAMPLE; if (problems) { told[request] = problems; return answer({ js: EXPENSES.js, checks: { Opens: [['see', 'Expenses']] } }); }
+      return answer({ model: EXPENSES.model, page: EXPENSES.page, js: `${EXPENSES.js}\n// the made-up people are called Owner, too\ndocument.body.append(${FAULTS[request][0]});`, checks: { Opens: [request in { trap: 1, fine: 1 } ? ['click', 'Open it'] : ['see', 'Expenses'], ['see', 'e']] } }); });
+    await w.owner.ask('expenses'); await w.share();
+    const people = await Promise.all(Object.keys(FAULTS).map(async (name, i) => { const p = await w.link(`Person ${i}`); return [name, await visit(p.url)]; }));
+    for (const [name, page] of people) {
+      await page.getByLabel('I wish…').fill(name); await page.button('Send').click();
+      await page.said('Only you have this version');
+      if (FAULTS[name][1]) assert.match(told[name] ?? 'nothing was found', FAULTS[name][1]); else assert.equal(told[name], undefined, name);
+    }
+  });
+
   test('has a version that breaks on odd records repaired before anyone gets it', async t => {
     const withNote = js => answer({ note: 'Notes too.', model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, note: { type: 'text' } } } }), js: EXPENSES.js.replace('}, x.status)', `}, \`${js}\`)`),
       checks: { 'Notes are optional': [['type', 'Title', 'Taxi'], ['type', 'Amount', '5'], ['click', 'Send'], ['see', 'Taxi']] } });
