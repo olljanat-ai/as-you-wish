@@ -17,10 +17,10 @@ const FILES_OF_APP = process.env.APP_DIR ?? import.meta.dirname; // where app/ a
 const sources = await connect(join(FILES_OF_APP, 'sources'));
 const db = open();
 db.exec(`
-  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT);
+  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT, own INTEGER);
   CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
-    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT);
+    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT, own INTEGER);
   CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS spent(month TEXT NOT NULL, version INTEGER NOT NULL, user TEXT NOT NULL, cost INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS setting(name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
@@ -32,7 +32,7 @@ const run = (sql, ...args) => db.prepare(sql).run(...args);
 // ---- People. There are no passwords: they sign in with their company account, or with a link that works once. Both turn into a session cookie.
 
 const MINUTE = 60e3, DAY = 1440 * MINUTE, SESSION = 30 * DAY;
-// session.link: 0 is a session, 1 a link, 2 a session from the company account. That one ends after 12 hours however much it is used, so whoever leaves the company is out.
+// session.link: 0 is a session, 1 a link, 2 a session from the company account, 3 the key of someone's own Claude. Number 2 ends after 12 hours however much it is used, so whoever leaves the company is out.
 const COMPANY = DAY / 2;
 const hash = token => createHash('sha256').update(String(token)).digest('hex');
 const token = (user, link, lasts) => {
@@ -101,11 +101,28 @@ const spent = id => one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE month=? 
 // Whose limit for this month is used up, if any. A wish the AI is working on is finished, so the last one can go a little over it.
 const broke = me => { const { app: whole, person: each } = setting('limits') ?? {}; return whole != null && spent() >= whole * 1e6 ? 'app' : each != null && spent(me.id) >= each * 1e6 ? 'person' : null; };
 
+// The Claude of a person, on their own computer and with their own subscription: user.own is 1 when an owner allows it, and 2 when the person has switched it on.
+// Their wishes then wait for it and never go to the one of the app. It is asked over a connection it opens itself and learns nothing but the texts the AI gets.
+const helpers = new Map(); // person: { seen, job, give }
+const helper = id => helpers.get(id) ?? helpers.set(id, { seen: 0 }).get(id);
+const here = id => Date.now() - helper(id).seen < 60000;
+const askOwn = id => text => new Promise((done, fail) => { const h = helper(id); h.job?.fail(new Refused('This was started over.')); h.job = { id: randomUUID(), ...text, done, fail }; h.give?.(); });
+async function work(u, { id, answer, error }, res) {
+  const h = helper(u.id), job = h.job;
+  h.seen = Date.now();
+  if (job && id === job.id) { h.job = null; if (typeof answer === 'string') job.done(answer); else job.fail(new Refused(`Claude on your computer could not do this: ${String(error).slice(0, 300)}`)); }
+  h.give?.();
+  if (!h.job) await new Promise(done => { const t = setTimeout(done, 20000); h.give = () => { clearTimeout(t); done(); }; res.on('close', h.give); });
+  h.give = null;
+  h.seen = Date.now();
+  return h.job ? { id: h.job.id, system: h.job.system, prompt: h.job.prompt } : {};
+}
+
 // Gives a person's next wish to the AI. One at a time per person, always on top of what everybody has by now.
 function advance(me) {
   rejoin(me);
   if (one(`SELECT 1 FROM version WHERE user=? AND state IN ('building', 'checking')`, me.id)) return;
-  if (broke(me)) return;
+  if (me.own !== 2 && broke(me)) return;
   const base = live(), started = Date.now();
   // Everybody's version moved on under a private one. Code is not merged: the same wishes are built again on the new version.
   if (me.version && !fits(me.version) && !one(`SELECT 1 FROM version WHERE parent=? AND source=? AND state<>'dropped'`, base, me.version))
@@ -122,12 +139,13 @@ const calls = { ok: 0, failed: 0, last: null }; // to the AI, since this process
 
 // One round with the AI. Everything it needs is in the row, so a restart of the server simply runs it again.
 async function build(id) {
-  const v = version(id), base = app(v.parent), draft = JSON.parse(v.app);
+  const v = version(id), ownClaude = user(v.user).own === 2 && askOwn(v.user), base = app(v.parent), draft = JSON.parse(v.app);
   const settle = (state, note) => run('UPDATE version SET state=?, note=? WHERE id=?', state, note, id);
   // While the AI was busy, the person may have undone what this builds on, or the owner may have declined it.
   const obsolete = () => { const now = version(id); return now.state !== 'building' || now.started !== v.started; };
+  run('UPDATE version SET own=? WHERE id=?', ownClaude || v.own ? 1 : null, id);
   try {
-    const answer = await think({ app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
+    const answer = await think({ mine: ownClaude, app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
       taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources,
       paid: cost => run('INSERT INTO spent VALUES(?,?,?,?)', month(), id, v.user, cost) });
     calls.ok++; calls.last = Date.now();
@@ -247,18 +265,18 @@ const api = {
     const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined', 'source') AND NOT seen`);
     return {
       me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
-      broke: broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
+      own: me.own && { on: me.own === 2, here: here(me.id) }, broke: me.own === 2 ? null : broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
       owner: isOwner(me) && {
         roles: roles(me),
-        people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
+        people: people().filter(p => !p.gone).map(({ id, name, roles, own }) => ({ id, name, roles, own: !!own })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
         groups: sso ? setting('groups') ?? {} : undefined, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
         sources: Object.values(sources).map(({ name, about, at, error, rows, test, testError }) => ({ name, about, at, error, rows, test: test.length, testError })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
-        waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), note: version(p.version).note,
+        waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), own: pending(p).some(v => version(v.id).own), note: version(p.version).note,
           cost: pending(p).reduce((sum, v) => sum + one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE version=?', v.id).n, 0), requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
         history: all('SELECT version, user, at FROM live ORDER BY rowid DESC LIMIT 50').map((l, i, a) => ({ version: l.version, at: l.at, by: l.user && user(l.user).name,
           requests: a[i + 1] ? since(l.version, a[i + 1].version).map(v => v.request) : [] })),
@@ -298,6 +316,14 @@ const api = {
     run('UPDATE version SET seen=1 WHERE id=?', me.version);
     run('UPDATE user SET version=? WHERE id=?', version(me.version).parent, me.id);
     restart(me.id, `'building', 'checking'`);
+  },
+  // The key works for this one person's wishes only. Whoever has it can read them and answer in place of the AI, but never reaches a record.
+  own(me, { on }) {
+    if (!me.own) throw new Refused('An owner has to allow this first.');
+    run('DELETE FROM session WHERE user=? AND link=3', me.id);
+    run('UPDATE user SET own=? WHERE id=?', on ? 2 : 1, me.id);
+    if (!on) restart(me.id, `'building'`);
+    return on && { key: token(me.id, 3, sso ? COMPANY : SESSION) };
   },
   leave: me => { run('DELETE FROM session WHERE user=?', me.id); },
 
@@ -367,7 +393,7 @@ const owners = {
   dismiss(me, { user: id }) {
     const u = someone(id);
     if (u.id === me.id) throw new Refused('You cannot remove yourself. Ask another owner.');
-    run('UPDATE user SET gone=1, roles=?, version=NULL WHERE id=?', '[]', u.id);
+    run('UPDATE user SET gone=1, roles=?, version=NULL, own=NULL WHERE id=?', '[]', u.id);
     run('DELETE FROM session WHERE user=?', u.id);
     restart(u.id, `'building', 'checking'`);
   },
@@ -377,6 +403,14 @@ const owners = {
     if (!Object.keys(clean).every(r => known.includes(r) || setting('groups')?.[r])) throw new Refused('There is no such role.');
     if (JSON.stringify(clean).length > 20000) throw new Refused('These are too many groups.');
     set('groups', clean);
+  },
+  // Whoever may use their own Claude sees the wishes the app was made from, and could send another answer than it gave. So this is for people an owner trusts with that.
+  allowOwn(me, { user: id, allowed }) {
+    const u = someone(id);
+    if (!!u.own === !!allowed) return;
+    run('UPDATE user SET own=? WHERE id=?', allowed ? 1 : null, u.id);
+    run('DELETE FROM session WHERE user=? AND link=3', u.id);
+    if (u.own === 2) restart(u.id, `'building'`);
   },
   limits(me, sent) {
     const limits = Object.fromEntries(['app', 'person'].map(k => [k, sent[k] ?? null]));
@@ -404,7 +438,7 @@ async function refresh(s) {
 
 const file = name => readFileSync(new URL('web/' + name, import.meta.url), 'utf8');
 const FRAME = file('frame.js');
-const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
+const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/my-claude.mjs': ['text/javascript', file('my-claude.mjs')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
 const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 // Code written by the AI gets a screen and nothing else. It cannot reach any server, this one included, nor see who is signed in.
 // The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
@@ -421,8 +455,13 @@ const local = req => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?
 const cookie = req => (local(req) ? 's' : '__Host-s');
 function signedIn(req) {
   const t = crumb(req, cookie(req));
-  const s = t && one('SELECT * FROM session WHERE hash=? AND link<>1 AND expires>?', hash(t), Date.now());
+  const s = t && one('SELECT * FROM session WHERE hash=? AND link IN (0, 2) AND expires>?', hash(t), Date.now());
   if (s && !s.link && s.expires < Date.now() + SESSION - DAY) run('UPDATE session SET expires=? WHERE hash=?', Date.now() + SESSION, s.hash);
+  return s && user(s.user);
+}
+function byKey(req) {
+  const t = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1], s = t && one('SELECT * FROM session WHERE hash=? AND link=3 AND expires>?', hash(t), Date.now());
+  if (s && !sso && s.expires < Date.now() + SESSION - DAY) run('UPDATE session SET expires=? WHERE hash=?', Date.now() + SESSION, s.hash);
   return s && user(s.user);
 }
 async function body(req) {
@@ -448,6 +487,7 @@ async function company(req, res, path) {
       run('INSERT INTO log VALUES(?,?,?,?,?,?)', new Date().toISOString(), id, '/sso', id, JSON.stringify(before), JSON.stringify(after));
     }
     const t = token(id, 2, COMPANY);
+    run('UPDATE session SET expires=? WHERE user=? AND link=3', Date.now() + COMPANY, id); // so it ends with the sign-in, but nobody has to set it up every day
     tell('all');
     await flush();
     go('/', setCookie(req, cookie(req), t, COMPANY / 1000), setCookie(req, name, '', 0, 'Lax'));
@@ -489,6 +529,11 @@ const server = createServer(async (req, res) => {
     // Waits for the database, so a database that hangs is noticed too.
     if (path === '/metrics' && mayRead(req)) { await flush(true); return send(200, 'text/plain; version=0.0.4', health()); }
     if (sso && req.method === 'GET' && ['/sso', '/sso/back'].includes(path)) return await company(req, res, path);
+    if (path === '/my-claude' && req.method === 'POST') {
+      const u = byKey(req);
+      if (!u) return reply(401, { error: 'This key does not work any more.' });
+      return reply(200, await work(u, await body(req), res));
+    }
     const me = signedIn(req);
     if (req.method === 'GET') {
       if (me && path === '/events') return listen(req, res, me);
@@ -552,6 +597,7 @@ server.listen(port, process.env.HOST ?? '127.0.0.1', async () => {
 process.on('SIGUSR2', () => { invite(); flush(); });
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
   setTimeout(() => process.exit(1), 8000).unref();
+  for (const h of helpers.values()) h.give?.();
   pages.forEach(hang); // or they would keep it from stopping
   server.close(async () => { await close(); process.exit(0); });
   server.closeIdleConnections();

@@ -25,20 +25,22 @@ const PRICE = (process.env.AI_PRICE ?? '4,5,0.2,20').split(',').map(Number);
 if (PRICE.length !== 4 || !PRICE.every(n => n >= 0)) throw new Error('AI_PRICE must be four numbers, such as 4,5,0.2,20');
 const cost = u => Math.round([u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens].reduce((sum, n, i) => sum + (n ?? 0) * PRICE[i], 0)); // in millionths of a dollar
 
-// `paid` is told what it cost, also when the answer is of no use.
-export async function think({ app, previous, wishes, taken, request, problems, sources = {}, paid }) {
+// `paid` is told what it cost, also when the answer is of no use. `mine` asks the Claude of the person instead of the one of the app.
+export async function think({ app, previous, wishes, taken, request, problems, sources = {}, paid, mine }) {
+  const text = [
+    block('app', show(app)), previous && block('previous', show(previous)),
+    wishes.length && block('wishes', wishes.map((w, i) => `${i + 1}. ${w}`).join('\n')), taken.length && block('taken', taken.join(', ')),
+    Object.keys(sources).length && block('sources', Object.values(sources).map(s => `${s.name}: ${s.about}\n${JSON.stringify(s.fields)}${s.test?.length ? `\nTest records: ${s.test.slice(0, 5).map(r => r.data.slice(0, 1000)).join('\n')}` : ''}`).join('\n')),
+    block('request', request), problems.length && block('problems', problems.map(p => `- ${p}`).join('\n')),
+  ].filter(Boolean).join('\n\n');
+  if (mine) return mine({ system: PROMPT, prompt: text });
   claude ??= new Anthropic({ maxRetries: 4 });
   // The newest Opus the key can use, so the same wishes get better code over time. Set ANTHROPIC_MODEL to pin one.
   model ??= process.env.ANTHROPIC_MODEL ?? (await claude.models.list()).data.find(m => m.id.startsWith('claude-opus-')).id;
   const reply = await claude.beta.messages.stream({
     model, max_tokens: 64000, output_config: { effort: 'medium' }, fallbacks: 'default', betas: ['server-side-fallback-2026-07-01'],
     system: [{ type: 'text', text: PROMPT, cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: [
-      block('app', show(app)), previous && block('previous', show(previous)),
-      wishes.length && block('wishes', wishes.map((w, i) => `${i + 1}. ${w}`).join('\n')), taken.length && block('taken', taken.join(', ')),
-      Object.keys(sources).length && block('sources', Object.values(sources).map(s => `${s.name}: ${s.about}\n${JSON.stringify(s.fields)}${s.test?.length ? `\nTest records: ${s.test.slice(0, 5).map(r => r.data.slice(0, 1000)).join('\n')}` : ''}`).join('\n')),
-      block('request', request), problems.length && block('problems', problems.map(p => `- ${p}`).join('\n')),
-    ].filter(Boolean).join('\n\n') }],
+    messages: [{ role: 'user', content: text }],
   }).finalMessage();
   paid?.(cost(reply.usage));
   if (reply.stop_reason === 'refusal') throw new Refused('The AI declined this request.');

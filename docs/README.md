@@ -62,6 +62,18 @@ Works with any OpenID Connect provider, such as Entra ID, Okta, Google or Keyclo
 - **Only use a provider where people cannot choose their own email address**, because that is what makes someone an owner. An address the provider marks as not verified does not count.
 - **If sign-in is broken**, `docker kill -s USR2 club` prints a link for an owner in the log. It works once, within an hour.
 
+## People with their own Claude subscription
+
+Someone who pays for Claude can use that for their wishes. Nothing then goes through the key of the app, and it costs the app nothing.
+
+1. An owner allows it for that person under **Manage → People**.
+2. The person presses **Use my own Claude** under their name, saves `my-claude.mjs` and runs it with the key that is shown. It needs Node and [Claude Code](https://code.claude.com), signed in with their subscription.
+3. While it runs, it fetches the wishes of this one person and lets `claude -p` answer them, without any tools. When it does not run, the wishes wait, or the person goes back to the Claude of the app.
+
+- **The app never sees the sign-in of Claude.** Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) an app to take it in or to send requests through it for others. Here everyone runs the original Claude Code themselves, for their own wishes only. Ask Anthropic if you are not sure that this fits your use.
+- **Allow it only for people you trust.** They can read the wishes the app was made from, and could send another answer than Claude gave. What they send is checked and locked in like every other answer, and an owner sees where it was made before sharing it.
+- **The key only opens this.** It reaches no records. It ends when the person signs out or is removed, and with company accounts 12 hours after their last sign-in.
+
 ## Data from other systems
 
 Anyone can wish for it, but nothing gets connected because of a wish.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createSocket } from 'node:dgram';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -471,6 +471,35 @@ describe('the server', { concurrency: 4 }, () => {
     assert.equal((await anna.call('state')).broke, 'app', 'a restart does not forget it');
     await w.owner.call('limits', { app: null, person: null });
     assert.equal((await anna.settled()).queued, 0, 'it goes on by itself');
+  });
+
+  test('lets people use the Claude on their own computer, if an owner allows it', async t => {
+    const w = await world(t, undefined, { AI_PRICE: '1000000,0,0,1000000' }), anna = await w.person('Anna'), dir = folder(t, { 'bin/claude': `#!/usr/bin/env node
+let all = ''; process.stdin.on('data', d => { all += d; }).on('end', () => { const fs = require('fs'), system = fs.readFileSync(process.argv[process.argv.indexOf('--system-prompt-file') + 1], 'utf8');
+  if (process.env.ANTHROPIC_API_KEY || process.env.AS_YOU_WISH_KEY) return console.log('{"is_error":true,"result":"has a key"}');
+  console.log(JSON.stringify(all.includes('bad wish') ? { is_error: true, result: 'limit reached' } : { result: system.slice(system.lastIndexOf('<note>')) })); });` });
+    chmodSync(join(dir, 'bin/claude'), 0o755);
+    await assert.rejects(anna.call('own', { on: true }), /owner has to allow/);
+    await assert.rejects(anna.call('allowOwn', { user: anna.id, allowed: true }), /Only an owner/);
+    await w.owner.call('allowOwn', { user: anna.id, allowed: true });
+    await w.owner.call('limits', { app: 0 });
+    const { key } = await anna.call('own', { on: true }), poll = (k, sent = {}) => fetch(`${w.url}/my-claude`, { method: 'POST', headers: { authorization: `Bearer ${k}` }, body: JSON.stringify(sent) });
+    assert.equal((await w.post('state', {}, { cookie: `s=${key}` })).status, 401, 'the key is no sign-in');
+    assert.equal((await poll(anna.cookie.slice(2))).status, 401, 'and a sign-in is no key');
+    await anna.call('ask', { request: 'expenses' });
+    assert.deepEqual([(await anna.call('state')).own, (await anna.call('state')).job.state], [{ on: true, here: false }, 'building'], 'it waits');
+    const mine = spawn(process.execPath, ['web/my-claude.mjs', w.url], { cwd: import.meta.dirname, env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, AS_YOU_WISH_KEY: key, ANTHROPIC_API_KEY: 'x' } });
+    t.after(() => mine.kill());
+    assert.ok((await anna.settled()).personal);
+    await anna.call('ok', { id: (await anna.call('state')).result.id });
+    assert.equal((await anna.ask('bad wish')).result.note, 'Claude on your computer could not do this: limit reached');
+    const { owner } = await w.owner.call('state');
+    assert.deepEqual([owner.waiting[0].own, owner.spent.all, w.asked.length], [true, 0, 0], 'the app has asked nobody and paid nothing');
+    await w.owner.call('limits', { app: null });
+    await anna.call('own', { on: false });
+    await until(() => mine.exitCode === 1, 'the key has ended, so it stops');
+    await anna.ask('more');
+    assert.equal(w.asked.length, 1);
   });
 
   test('asks people before a wish shows the AI what is stored', async t => {
