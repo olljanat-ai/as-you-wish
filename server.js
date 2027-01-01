@@ -247,7 +247,8 @@ function tell(who) {
 }
 const hang = p => { pages.delete(p); p.res.end(); }; // writing to one that has ended would stop the server
 // A connection must not outlive the session it was opened with.
-const hangUp = () => { for (const p of pages) if (!one('SELECT 1 FROM session WHERE hash=? AND expires>?', p.session, Date.now())) hang(p); };
+const hangUp = () => { for (const p of pages) if (!one('SELECT 1 FROM session WHERE hash=? AND expires>?', p.session, Date.now())) hang(p);
+  for (const [id, h] of helpers) if (!one('SELECT 1 FROM session WHERE user=? AND link=3 AND expires>?', id, Date.now())) h.give?.(); };
 setInterval(() => { hangUp(); for (const p of pages) p.res.write('event: beat\ndata: \n\n'); }, 25000).unref();
 function listen(req, res, me) {
   const page = { res, user: me.id, session: hash(crumb(req, cookie(req))) }, mine = [...pages].filter(p => p.user === me.id);
@@ -532,7 +533,8 @@ const server = createServer(async (req, res) => {
     if (path === '/my-claude' && req.method === 'POST') {
       const u = byKey(req);
       if (!u) return reply(401, { error: 'This key does not work any more.' });
-      return reply(200, await work(u, await body(req), res));
+      const job = await work(u, await body(req), res);
+      return byKey(req) ? reply(200, job) : reply(401, { error: 'This key does not work any more.' }); // it may have ended while waiting
     }
     const me = signedIn(req);
     if (req.method === 'GET') {
