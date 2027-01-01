@@ -502,6 +502,28 @@ let all = ''; process.stdin.on('data', d => { all += d; }).on('end', () => { con
     assert.equal(w.asked.length, 1);
   });
 
+  test('lets other systems read what an owner has chosen, and nothing else', async t => {
+    const w = await world(t, ({ request }) => (request === 'expenses' ? EXAMPLE : answer({ model: { ...EXPENSES.model, kinds: {} } }))), anna = await w.person('Anna');
+    await w.owner.ask('expenses'); await w.share();
+    for (const title of ['=1+1', 'Taxi, "late"']) await anna.save('expense', { title, amount: 2, status: 'sent' });
+    const may = { expense: ['title', 'amount', 'by'] }, get = async (path, key, method = 'GET') => { const res = await fetch(`${w.url}${path}`, { method, headers: key ? { authorization: `Bearer ${key}` } : {} }); return [res.status, await res.text()]; };
+    await assert.rejects(anna.call('addReader', { name: 'BI', may }), /Only an owner/);
+    for (const bad of [{}, { expense: [] }, { expense: ['id2'] }, { expense: 'title' }, { user: ['name'] }, { constructor: ['name'] }, null]) await assert.rejects(w.owner.call('addReader', { name: 'BI', may: bad }), /Choose|no such/);
+    const { key, user: id } = await w.owner.call('addReader', { name: 'BI', may });
+    const [status, text] = await get('/read/expense.json', key);
+    assert.equal(status, 200);
+    assert.deepEqual(JSON.parse(text).map(({ id, ...r }) => r), [{ title: '=1+1', amount: 2, by: 'Anna' }, { title: 'Taxi, "late"', amount: 2, by: 'Anna' }]);
+    assert.deepEqual((await get('/read/expense.csv', key))[1].split('\r\n').map(l => l.slice(l.indexOf(','))), [',title,amount,by', `,'=1+1,2,Anna`, ',"Taxi, ""late""",2,Anna', '']);
+    for (const [path, k, is] of [['/read/expense.json', undefined, 401], ['/read/expense.json', 'x', 401], ['/read/expense.json', anna.cookie.slice(2), 401], ['/read/user.json', key, 404], ['/read/constructor.json', key, 404], ['/read/expense', key, 404], ['/events', key, 404]]) assert.equal((await get(path, k))[0], is, path);
+    assert.ok((await get('/save', key, 'POST'))[0] >= 400);
+    assert.equal((await w.sql("SELECT kind FROM app_log WHERE kind='/read'")).length, 2);
+    assert.ok(!JSON.stringify([await w.sql('SELECT * FROM app_reader'), await w.sql('SELECT * FROM app_log'), await w.owner.call('state')]).includes(key), 'the key itself is kept nowhere');
+    await w.owner.ask('empty'); await w.share();
+    assert.equal((await get('/read/expense.json', key))[0], 404, `what everyone's version has dropped`);
+    await w.owner.call('removeReader', { id });
+    assert.equal((await get('/read/expense.json', key))[0], 401);
+  });
+
   test('asks people before a wish shows the AI what is stored', async t => {
     const w = await world(t);
     await w.owner.ask('The Owner handles expenses'); await w.share();

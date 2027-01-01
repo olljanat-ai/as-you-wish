@@ -220,7 +220,7 @@ function panel() {
   const label = [!o ? state.me.name : 'Manage', others];
   if (String(panel.label) !== String(label)) $('manage').replaceChildren(avatar(state.me.name, 'size-7 text-xs'), el('span', { className: 'truncate', textContent: label[0] }), others ? el('span', { className: 'badge badge-key', textContent: `${others} waiting` }) : '');
   panel.label = label;
-  if (panel.key === key || document.activeElement?.matches('dialog textarea, dialog input:not([type=checkbox])')) return;
+  if (panel.key === key || document.activeElement?.matches('dialog textarea, dialog input:not([type=checkbox]), dialog details input')) return;
   panel.key = key;
   $('title').textContent = o ? 'Manage' : state.me.name;
   const mine = state.own && el('section', { className: `${CARD} mt-3` }, el('h3', { textContent: 'Your own Claude' }),
@@ -263,6 +263,14 @@ function panel() {
     i > 0 ? button('Go back to this', () => share(h.version, true)) : el('span', { className: 'badge badge-good', textContent: 'Now' }));
   const wanted = w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
     el('div', { className: ROW }, button('It is connected, build it', () => call('connected', { version: w.version }), true), button('Do not connect', () => call('refuse', { version: w.version }))));
+  const reader = r => el('article', { className: CARD }, el('h3', { textContent: r.name }), el('ul', {}, Object.entries(r.may).map(([kind, fields]) => el('li', { textContent: `${location.origin}/read/${kind}.json (or .csv): ${fields.join(', ')}` }))),
+    links[r.id] && el('label', { className: 'label' }, 'Send it as “Authorization: Bearer <key>”. It is shown only now.', el('input', { readOnly: true, className: 'field', value: links[r.id], ariaLabel: `Key of ${r.name}`, onfocus: e => e.target.select() })),
+    el('div', { className: ROW }, el('span', { className: 'text-dim', textContent: r.used ? `Last used ${new Date(r.used).toLocaleString()}` : 'Not used yet' }), button('Remove', () => confirm(`Remove the key of ${r.name}? It stops working at once.`) && call('removeReader', { id: r.id }))));
+  const addReader = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const f = e.target, may = {}, name = f.elements.system.value; for (const x of f.querySelectorAll(':checked')) (may[x.name] ??= []).push(x.value); document.activeElement.blur();
+    attempt(async () => { const { user, key } = await call('addReader', { name, may }); links[user] = key; }); } },
+    el('label', { className: 'label' }, 'Which system is it for?', el('input', { className: 'field', name: 'system', required: true, maxLength: 60 })),
+    Object.entries(o.kinds).map(([kind, fields]) => el('fieldset', { className: ROW }, el('legend', { className: 'text-sm font-medium', textContent: kind }), fields.map(f => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', name: kind, value: f }), { by: 'who added it', at: 'when it was added' }[f] ?? f)))),
+    el('div', {}, el('button', { className: 'btn', textContent: 'Make a key' })));
   const dollars = n => `about ${(n / 1e6).toLocaleString('en', { style: 'currency', currency: 'USD' })}`;
   const limit = (name, label) => el('label', { className: 'label' }, label, el('input', { className: 'field', name, type: 'number', min: 0, step: 'any', placeholder: 'No limit', value: o.limits[name] ?? '' }));
   const limits = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const { app, person } = e.target.elements, n = x => x.value === '' ? null : Number(x.value); document.activeElement.blur(); attempt(() => call('limits', { app: n(app), person: n(person) })); } },
@@ -273,6 +281,7 @@ function panel() {
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
     el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
     o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
+    el('h2', { textContent: 'What other systems may read' }), ...o.readers.map(reader), Object.keys(o.kinds).length ? el('details', {}, el('summary', { textContent: 'Give a system read access' }), addReader) : el('p', { className: 'text-dim', textContent: 'The app keeps nothing yet.' }),
     el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' }), groups] : [invite]),
     ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
     el('h2', { textContent: 'What wishes cost' }), limits,

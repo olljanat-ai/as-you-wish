@@ -111,6 +111,18 @@ export default {
 - **Everyone can switch to test data** in the top bar. They then see their version with exactly the data the AI works with, as whichever role they choose, and can do anything there: nothing is kept.
 - **If a read fails or one row is wrong**, the last good records stay, and owners see why.
 
+## Other systems that read from the app
+
+An owner can make a key under **Manage → What other systems may read**, for example for a reporting tool. It opens exactly the kinds and fields that are ticked:
+
+```sh
+curl -H "Authorization: Bearer <key>" https://club.example.com/read/expense.json   # or expense.csv
+```
+
+- **Nothing is open by default, and a key only reads.** It is shown once and kept only as a hash. Removing it works at once.
+- **It gives all records of a kind**, whoever may see them in the app. So an owner decides here about access, just as with the rules. The log keeps who made the key and each time it was used.
+- **People appear as names.** In CSV, a text that a spreadsheet would run as a formula gets a `'` in front. JSON has it as it is.
+
 ## Git, and building the container again
 
 Set `GIT_REMOTE` to the HTTPS address of the repository and `GIT_TOKEN` to a token that may write to this one repository only.

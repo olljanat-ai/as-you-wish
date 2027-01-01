@@ -23,6 +23,7 @@ db.exec(`
     note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT, own INTEGER);
   CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS spent(month TEXT NOT NULL, version INTEGER NOT NULL, user TEXT NOT NULL, cost INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS reader(id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, may TEXT NOT NULL, at TEXT NOT NULL, used TEXT);
   CREATE TABLE IF NOT EXISTS setting(name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
 const { flush, close } = await mirror(db, process.env.DATABASE_URL);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -271,6 +272,7 @@ const api = {
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
       owner: isOwner(me) && {
         roles: roles(me),
+        readers: all('SELECT id, name, may, at, used FROM reader ORDER BY at').map(r => ({ ...r, may: JSON.parse(r.may) })), kinds: Object.fromEntries(Object.entries(lawOf(now)[0].kinds).map(([k, d]) => [k, [...Object.keys(d.fields), 'by', 'at']])),
         people: people().filter(p => !p.gone).map(({ id, name, roles, own }) => ({ id, name, roles, own: !!own })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
         groups: sso ? setting('groups') ?? {} : undefined, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
@@ -413,6 +415,15 @@ const owners = {
     run('DELETE FROM session WHERE user=? AND link=3', u.id);
     if (u.own === 2) restart(u.id, `'building'`);
   },
+  // `may`: { kind: [fields] }. The log keeps who made it, and each time it is used.
+  addReader(me, { name, may }) {
+    const { kinds } = lawOf(live())[0], chosen = Object.entries(Object(may)).filter(([, fields]) => fields?.length), key = randomBytes(32).toString('base64url'), id = randomUUID();
+    if (!chosen.length) throw new Refused('Choose what this key may read.');
+    for (const [kind, fields] of chosen) if (!own(kinds, kind) || !Array.isArray(fields) || !fields.every(f => ['by', 'at'].includes(f) || own(kinds[kind].fields, f))) throw new Refused('There is no such field.');
+    run('INSERT INTO reader VALUES(?,?,?,?,?,NULL)', id, text(name, 60), hash(key), JSON.stringify(Object.fromEntries(chosen)), new Date().toISOString());
+    return { user: id, key };
+  },
+  removeReader: (me, { id }) => { run('DELETE FROM reader WHERE id=?', String(id)); },
   limits(me, sent) {
     const limits = Object.fromEntries(['app', 'person'].map(k => [k, sent[k] ?? null]));
     if (!Object.values(limits).every(n => n === null || Number.isFinite(n) && n >= 0)) throw new Refused('A limit must be a number of dollars, or empty for none.');
@@ -498,6 +509,25 @@ async function company(req, res, path) {
   }
 }
 
+// ---- Other systems may read what an owner has chosen, with a key that opens nothing else.
+
+const cell = v => { const s = v == null ? '' : [v].flat().join(', '); return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
+// A spreadsheet would run a text that begins like a formula, and anyone who can add a record could have written it.
+const inert = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+function readBy(req, kind, csv) {
+  const t = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1], key = t && one('SELECT * FROM reader WHERE hash=?', hash(t));
+  if (!key) return [401, { error: 'This needs a key that an owner has made.' }];
+  // What everybody's version no longer has cannot be read any more either.
+  const fields = own(lawOf(live())[0].kinds, kind)?.fields, chosen = own(JSON.parse(key.may), kind)?.filter(f => ['by', 'at'].includes(f) || own(fields, f));
+  if (!fields || !chosen?.length) return [404, { error: 'This key does not open anything with that name.' }];
+  const now = new Date().toISOString(), who = new Map(people().map(p => [p.id, p.name])), names = v => (Array.isArray(v) ? v.map(names) : who.get(v) ?? null);
+  run('UPDATE reader SET used=? WHERE id=?', now, key.id);
+  run('INSERT INTO log VALUES(?,?,?,?,NULL,NULL)', now, `key ${key.id}`, '/read', kind);
+  const rows = all('SELECT id, by, at, data FROM record WHERE kind=? ORDER BY rowid', kind).map(r => { const data = JSON.parse(r.data);
+    return { id: r.id, ...Object.fromEntries(chosen.map(f => [f, f === 'by' ? names(r.by) : f === 'at' ? r.at : ['person', 'people'].includes(fields[f].type) ? names(data[f] ?? null) : data[f] ?? null])) }; });
+  return [200, csv ? [['id', ...chosen], ...rows.map(r => Object.values(r).map(inert))].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n' : rows];
+}
+
 const seconds = at => at && new Date(at).getTime() / 1000;
 const health = () => metrics([
   ['source_read_time_seconds', 'gauge', 'When a source was last read without an error.', Object.values(sources).map(s => [{ source: s.name }, seconds(s.at)])],
@@ -530,6 +560,12 @@ const server = createServer(async (req, res) => {
     // Waits for the database, so a database that hangs is noticed too.
     if (path === '/metrics' && mayRead(req)) { await flush(true); return send(200, 'text/plain; version=0.0.4', health()); }
     if (sso && req.method === 'GET' && ['/sso', '/sso/back'].includes(path)) return await company(req, res, path);
+    if (req.method === 'GET' && path.startsWith('/read/')) {
+      const [, kind, type] = /^\/read\/(\w+)\.(json|csv)$/.exec(path) ?? [], [status, value] = readBy(req, kind, type === 'csv');
+      if (status !== 200 || type === 'json') return reply(status, value);
+      await flush();
+      return send(200, 'text/csv', value);
+    }
     if (path === '/my-claude' && req.method === 'POST') {
       const u = byKey(req);
       if (!u) return reply(401, { error: 'This key does not work any more.' });
@@ -558,7 +594,7 @@ const server = createServer(async (req, res) => {
     if (!act) return reply(404, { error: 'Not found' });
     if (privileged && !isOwner(me)) throw new Refused('Only an owner can do this.');
     const result = act(me, sent);
-    if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? result?.user), JSON.stringify(sent));
+    if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? sent.id ?? result?.user), JSON.stringify(sent));
     if (privileged) tell('all'); else if (!['state', 'list', 'save', 'remove', 'copy'].includes(name)) tell(me.id);
     reply(200, result);
   } catch (e) {
