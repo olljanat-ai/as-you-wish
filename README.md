@@ -30,7 +30,7 @@ Open the sign-in link in the log and say what the app should do. Invite people u
 - **Data from other systems is wished for like anything else**, but it waits in a queue until an owner agrees and someone has connected it.
 - **Every shared version is written to Git.** The container can be built from there when it is needed, not for every change.
 
-[docs/container.md](docs/container.md) says how to set up each of these.
+[docs/README.md](docs/README.md) says how to set up each of these.
 
 [docs/versions.md](docs/versions.md) says where the changes of each person are stored, and how the app changes while people use it.
 

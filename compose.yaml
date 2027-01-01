@@ -1,4 +1,4 @@
-# One app and its database on one machine. Settings are in .env, see docs/container.md.
+# One app and its database on one machine. Settings are in .env, see docs/README.md.
 services:
   app:
     build: .

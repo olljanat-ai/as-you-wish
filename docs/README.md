@@ -4,6 +4,8 @@
 
 Each app has its own repository, container and database. The container holds the framework and is read-only. You can delete it at any moment: the data is in PostgreSQL, and the app is in Git.
 
+[versions.md](versions.md) says where the changes of each person are stored, and how the app changes while people use it.
+
 ## Start an app
 
 1. Make a repository for the app from this one, with “Use this template” or a fork. Keep it private if the app is.

@@ -87,4 +87,4 @@ The server never runs the app's code; to the server it is only text. The rules i
 
 Old rows are never changed or deleted once a version is in use. So going back only moves a pointer, and no data is lost.
 
-A new container is needed only for what is not the app: a new version of the framework, or a new [data source](container.md#data-from-other-systems).
+A new container is needed only for what is not the app: a new version of the framework, or a new [data source](README.md#data-from-other-systems).
