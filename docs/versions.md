@@ -7,7 +7,7 @@
 
 ## What is stored where
 
-All of these are tables in the PostgreSQL database of the app.
+All of these are tables in the database of the app.
 
 | Table | What a row is | Columns that matter here |
 |---|---|---|

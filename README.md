@@ -37,7 +37,7 @@ Open the sign-in link in the log and say what the app should do. Invite people u
 ![People reach the container through an HTTPS proxy and sign in with the company. The container calls Claude, other systems and Git, and keeps all data in PostgreSQL outside of it.](docs/container.svg)
 
 - **Each app has its own repository, container and database.** The framework is part of the container.
-- **All data is in PostgreSQL**, outside the container.
+- **All data is in PostgreSQL or Microsoft SQL Server**, outside the container.
 - **People sign in with their company account** (OpenID Connect).
 - **Data from other systems is wished for like anything else**, but it waits in a queue until an owner agrees and someone has connected it.
 - **Every shared version is written to Git.** The container can be built from there when it is needed, not for every change.
@@ -48,7 +48,7 @@ Open the sign-in link in the log and say what the app should do. Invite people u
 
 ## Develop the framework
 
-You need Node 22.13 or newer and a PostgreSQL for the tests. They start real servers and real browsers; only the AI and the company's sign-in are stand-ins.
+You need Node 22.13 or newer and a PostgreSQL for the tests (or an SQL Server in `TEST_DATABASE_URL`). They start real servers and real browsers; only the AI and the company's sign-in are stand-ins.
 
 ```sh
 npm install && npx playwright install chromium

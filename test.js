@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
+import tedious from 'tedious';
 import { EMPTY, PROMPT, apply, review } from './ai.js';
 import { styles } from './tailwind.js';
 import { readApp } from './git.js';
@@ -25,7 +26,15 @@ const withKinds = (model, kinds) => ({ ...model, kinds: { ...model.kinds, ...kin
 const listen = server => new Promise(done => server.listen(0, '127.0.0.1', () => done(server.address().port)));
 
 const SERVER = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:test@127.0.0.1:5433/postgres';
-async function sql(url, text) { const c = new pg.Client({ connectionString: url }); await c.connect(); try { return (await c.query(text)).rows; } finally { await c.end(); } }
+const MSSQL = SERVER.startsWith('mssql:');
+async function sql(url, text) {
+  if (MSSQL) {
+    const u = new URL(url), c = new tedious.Connection({ server: u.hostname, authentication: { type: 'default', options: { userName: u.username, password: u.password } }, options: { port: Number(u.port), database: u.pathname.slice(1), trustServerCertificate: true, rowCollectionOnRequestCompletion: true } });
+    await new Promise((done, fail) => c.connect(e => (e ? fail(e) : done())));
+    try { return await new Promise((done, fail) => c.execSqlBatch(new tedious.Request(text, (e, n, rows) => (e ? fail(e) : done(rows.map(r => Object.fromEntries(r.map(x => [x.metadata.colName, x.value]))))))));
+    } finally { c.close(); }
+  }
+  const c = new pg.Client({ connectionString: url }); await c.connect(); try { return (await c.query(text)).rows; } finally { await c.end(); } }
 
 // ---- A server with its own data. `think` gets what the AI would get and returns what it answers.
 
@@ -70,7 +79,7 @@ async function world(t, think = () => EXAMPLE, more = {}) {
     const stored = [...users.flatMap(u => [u.id, u.name]), ...records.flatMap(r => [r.id, ...Object.values(JSON.parse(r.data)).flat()])];
     const open = [...answered, ...versions.map(v => v.request)].join('\n');
     const leaked = stored.filter(v => typeof v === 'string' && !open.includes(v) && asked.some(a => a.includes(v)));
-    await sql(SERVER, `DROP DATABASE ${name} WITH (FORCE)`);
+    await sql(SERVER, MSSQL ? `ALTER DATABASE ${name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ${name}` : `DROP DATABASE ${name} WITH (FORCE)`);
     assert.deepEqual(leaked, [], 'the AI was sent production data');
   });
   await w.start();
@@ -535,8 +544,8 @@ describe('the container', { concurrency: 4 }, () => {
     const order = (await anna.rows('expense')).map(r => r.id).filter(id => id !== saved[3].id);
     await anna.call('remove', { kind: 'expense', id: saved[3].id });
     await w.stop(); // killed right after the answer
-    assert.equal((await w.sql('SELECT count(*)::int n FROM app_record'))[0].n, 29);
-    assert.equal((await w.sql('SELECT count(*)::int n FROM app_log WHERE before IS NOT NULL AND after IS NULL'))[0].n, 1);
+    assert.equal((await w.sql('SELECT CAST(count(*) AS INT) n FROM app_record'))[0].n, 29);
+    assert.equal((await w.sql('SELECT CAST(count(*) AS INT) n FROM app_log WHERE before IS NOT NULL AND after IS NULL'))[0].n, 1);
     await w.start();
     assert.deepEqual((await anna.rows('expense')).map(r => r.id), order, 'in the same order');
     await anna.save('expense', { title: 'After', amount: 1, status: 'sent' });
@@ -550,13 +559,13 @@ describe('the container', { concurrency: 4 }, () => {
     const w = await world(t), old = w.server;
     w.start().catch(() => {});
     await until(() => w.log.includes('Waiting for it to stop'), 'the second one waits');
-    assert.equal((await w.sql("SELECT count(*)::int n FROM pg_locks WHERE locktype='advisory' AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"))[0].n, 1);
+    assert.equal((await w.sql(MSSQL ? "SELECT count(*) n FROM sys.dm_tran_locks WHERE resource_type='APPLICATION' AND request_status='GRANT' AND resource_database_id=DB_ID()" : "SELECT count(*)::int n FROM pg_locks WHERE locktype='advisory' AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"))[0].n, 1);
     const from = w.log.length;
     old.kill('SIGTERM');
     await until(() => w.log.slice(from).includes('Running at'), 'the second one takes over');
     await sleep(50);
     assert.equal((await w.owner.call('state')).me.name, 'Owner');
-    w.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='as-you-wish' AND datname=current_database()");
+    w.sql(MSSQL ? "DECLARE @k NVARCHAR(50)=(SELECT TOP 1 CONCAT('KILL ', session_id) FROM sys.dm_exec_sessions WHERE program_name='as-you-wish' AND database_id=DB_ID()); EXEC(@k)" : "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='as-you-wish' AND datname=current_database()");
     await until(() => w.server.exitCode === 1, 'it stops');
   });
 
@@ -596,7 +605,7 @@ describe('the container', { concurrency: 4 }, () => {
     assert.deepEqual((await same.call('state')).me.roles, [], 'an address nobody has checked makes no owner');
     await assert.rejects(anna.call('invite', { name: 'X' }), /company account/);
     await assert.rejects(anna.call('link', { user: me.id }), /company account/);
-    const [{ expires }] = await w.sql(`SELECT max(expires)::float expires FROM app_session`);
+    const [{ expires }] = await w.sql(`SELECT max(expires) expires FROM app_session`);
     assert.ok(expires < Date.now() + 12.01 * 3600e3, 'it ends the same day');
 
     await anna.call('dismiss', { user: me.id });
@@ -623,7 +632,7 @@ describe('the container', { concurrency: 4 }, () => {
     assert.deepEqual(await rolesOf(await enter(bob, 'admins')), ['owner'], 'some providers send one group as a text');
     assert.deepEqual(await rolesOf(await enter(bob, undefined)), []);
     assert.deepEqual(await rolesOf(await enter({ sub: 'a1', name: 'Anna', email: 'anna@example.com' }, [])), ['owner'], 'she is one by the settings');
-    assert.equal((await w.sql("SELECT count(*)::int n FROM app_log WHERE kind='/sso'"))[0].n, 4);
+    assert.equal((await w.sql("SELECT CAST(count(*) AS INT) n FROM app_log WHERE kind='/sso'"))[0].n, 4);
   });
 
   test('takes nobody\'s word for who signs in', async t => {
@@ -636,7 +645,7 @@ describe('the container', { concurrency: 4 }, () => {
     idp.bend = x => x;
     const used = await idp.enter(w);
     assert.equal((await fetch(used.answer, { redirect: 'manual', headers: { cookie: used.cookie } })).status, 403, 'an answer works once');
-    assert.equal((await w.sql('SELECT count(*)::int n FROM app_user'))[0].n, 1);
+    assert.equal((await w.sql('SELECT CAST(count(*) AS INT) n FROM app_user'))[0].n, 1);
   });
 
   const CRM = `export default { about: 'Customers from the CRM', fields: { name: { type: 'text', required: true }, limit: { type: 'number' } },

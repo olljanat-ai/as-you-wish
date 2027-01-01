@@ -2,7 +2,7 @@
 
 ![People reach the container through an HTTPS proxy and sign in with the company. The container calls Claude, other systems and Git, and keeps all data in PostgreSQL outside of it.](container.svg)
 
-Each app has its own repository, container and database. The container holds the framework and is read-only. You can delete it at any moment: the data is in PostgreSQL, and the app is in Git.
+Each app has its own repository, container and database. The container holds the framework and is read-only. You can delete it at any moment: the data is in PostgreSQL or Microsoft SQL Server, and the app is in Git.
 
 [versions.md](versions.md) says where the changes of each person are stored, and how the app changes while people use it.
 
@@ -29,7 +29,7 @@ For other people, put an HTTPS proxy or ingress in front that passes on the `Hos
 
 | Setting | Meaning |
 |---|---|
-| `DATABASE_URL` | `postgres://user:password@host/database?sslmode=verify-full`. One database for each app. Compose sets it. |
+| `DATABASE_URL` | `postgres://user:password@host/database?sslmode=verify-full` or `mssql://user:password@host:1433/database`. One database for each app. Compose sets it. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | The key, and a model if it should not be the newest Claude Opus |
 | `AI_PRICE` | For the estimate of what wishes cost: dollars for a million tokens of input, cache writing, cache reading and output. `4,5,0.2,20` if not set. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
@@ -141,13 +141,14 @@ increase(as_you_wish_ai_calls_total{result="failed"}[15m]) > 2   # wishes are fa
 
 ## The database
 
-- **Nothing is answered before it is saved.** The process works on a copy in memory and commits each change to PostgreSQL before anyone hears of it.
+- **Nothing is answered before it is saved.** The process works on a copy in memory and commits each change to the database before anyone hears of it.
 - **One container per database.** A second one waits until the first has stopped. In Kubernetes use one replica and the strategy `Recreate`, or an update never finishes.
 - **If the connection is lost, the process stops** and has to be started again, as `--restart` does. It then loads everything fresh. Pages that are open wait and keep what people type.
 - **The connection must be direct.** A pooler that shares connections between transactions does not work.
-- **Do not change data in PostgreSQL while the app runs.** It would not notice, and could overwrite it. Reading is fine, for example for reports: `SELECT data::json->>'title' FROM app_record WHERE kind='expense'`.
+- **Do not change data in the database while the app runs.** It would not notice, and could overwrite it. Reading is fine, for example for reports: `SELECT data::json->>'title' FROM app_record WHERE kind='expense'`.
 - **Tables are made and extended by the app itself**, and all begin with `app_`.
-- **Back up with the tools of PostgreSQL**, such as `docker compose exec -T db pg_dump -U postgres -Fc postgres > club.dump`. Git has the app, but not the data.
+- **Microsoft SQL Server** works the same way, from version 2016 on, and so does Azure SQL Database. Create an empty database and a login that may create tables in it (`db_ddladmin`, `db_datareader` and `db_datawriter`). Write special characters in the password as in an address, such as `%40` for `@`. The connection is always encrypted and its certificate checked; `?trustServerCertificate=true` skips that check and is for tests only. Sign-in is with a user and password, not yet with Entra ID. Reports read it with `SELECT JSON_VALUE(data, '$.title') FROM app_record WHERE kind='expense'`.
+- **Back up with the tools of the database**, such as `docker compose exec -T db pg_dump -U postgres -Fc postgres > club.dump`. Git has the app, but not the data.
 
 ## Limits
 
