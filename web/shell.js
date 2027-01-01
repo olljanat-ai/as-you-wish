@@ -68,12 +68,12 @@ function mount(box, version, { me, people, on, mode = 'use', made }) {
       if (mode === 'use' && ['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) { link = url.href; news(); }
     },
     dirty: () => { it.dirty = true; },
-    error: text => { if (it === shown) it.error = safe(text); },
+    error: text => { if (it === shown || it.as) it.error = made ? String(text).slice(0, 500) : safe(text); },
     done: problem => it.done?.(problem && (made ? String(problem) : safe(problem))),
   };
   port.onmessage = async ({ data: { n, fn, args = [] } }) => {
     if (!Object.hasOwn(serve, fn)) return;
-    try { const value = await serve[fn](...args); if (n) port.postMessage({ n, value }); } catch (e) { if (n) port.postMessage({ n, error: e.message, fault: e.fault }); }
+    try { const value = await serve[fn](...args); if (n) port.postMessage({ n, value }); } catch (e) { if (it === trying && it.as && e.message.startsWith('This copy is gone')) return void attempt(testData); if (n) port.postMessage({ n, error: e.message, fault: e.fault }); }
   };
   frame.addEventListener('load', () => frame.contentWindow.postMessage({ me, people }, '*', [port2]), { once: true });
   box.append(frame);
@@ -140,7 +140,18 @@ async function share(version, back) {
     notice = 'Everyone has this version now. You can go back under Manage.';
   } finally { sharing = false; }
 }
-const leave = () => { trying?.close(); trying = null; $('stage').classList.remove('copy'); };
+const leave = () => { trying?.close(); trying = null; $('stage').classList.remove('copy'); $('as').hidden = true; $('mode').ariaPressed = 'false'; };
+// The same data and people that new versions are tried with, so this is what the AI hears about. Real records are not in it.
+async function testData(as = trying?.as ?? 'member') {
+  const { version } = state, { id, people } = await call('copy', { version, filled: true }), here = people.filter(p => !p.gone), me = here.find(p => p.id === as) ?? here[0];
+  leave();
+  trying = Object.assign(mount($('stage'), version, { me, people, on: { id, as: me.id }, made: true }), { as: me.id });
+  opened = Date.now();
+  beat();
+  $('as').replaceChildren(...here.map(p => el('option', { value: p.id, textContent: `as ${p.id}`, selected: p === me })));
+  $('as').hidden = false; $('mode').ariaPressed = 'true';
+  $('stage').classList.add('copy');
+}
 async function tryOut({ version, name }) {
   leave();
   const { id } = await call('copy', { version, real: true });
@@ -173,10 +184,12 @@ function news() {
   if (sharing) return;
   if (notice) return say(notice, button('OK', () => { notice = null; }));
   if (link) return say(`The app wants to open ${link}`, el('a', { className: KEY, href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
-  if (trying) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
-  if (!shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
-  if (shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
-  if (shown.error) return say('Something went wrong in the app.', button('Ask for a fix', () => { suggest(`This went wrong in the app: ${shown.error}\nIt happened when I `); shown.error = null; }), button('OK', () => { shown.error = null; }));
+  if (trying?.name) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
+  if (trying?.error) return say(`This went wrong: ${trying.error}`, button('Ask for a fix', () => { suggest(`This went wrong in the app with test data, as ${trying.as}: ${trying.error}\nIt happened when I `); trying.error = null; }), button('OK', () => { trying.error = null; }));
+  if (trying && trying.version !== version) return say('A new version is ready.', button('Show it', () => testData(), true));
+  if (!trying && !shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
+  if (!trying && shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
+  if (!trying && shown.error) return say('Something went wrong in the app.', button('Ask for a fix', () => { suggest(`This went wrong in the app: ${shown.error}\nIt happened when I `); shown.error = null; }), button('OK', () => { shown.error = null; }));
   if (result) {
     const ok = button('OK', () => call('ok', { id: state.result.id })), again = button('Try again', () => call('again', { id: state.result.id }), true);
     if (result.state === 'done') return say(personal ? `${result.note} ${only}` : result.note, ok, ...own);
@@ -194,6 +207,7 @@ function news() {
   }
   if (job) { say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`); return void ($('busy').hidden = false); }
   if (state.broke && queued) return say(`${queued === 1 ? 'Your wish waits' : `Your ${queued} wishes wait`}, because ${state.broke === 'app' ? 'this app has' : 'you have'} used up what wishes may cost this month. ${owner ? 'You can raise the limit under Manage.' : 'An owner can raise the limit.'} Everything else works as before.`, ...own);
+  if (trying) return say('This is test data, the same the AI works with. Nothing you do here is kept.');
   if (personal) return say(only, ...own);
   say();
 }
@@ -247,7 +261,7 @@ function panel() {
   const limits = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const { app, person } = e.target.elements, n = x => x.value === '' ? null : Number(x.value); document.activeElement.blur(); attempt(() => call('limits', { app: n(app), person: n(person) })); } },
     el('p', { textContent: `This month wishes have cost ${dollars(o.spent.all)}.` }), o.spent.people.length > 1 && el('ul', {}, o.spent.people.map(p => el('li', { textContent: `${p.name}: ${dollars(p.cost)}` }))),
     el('div', { className: 'grid gap-3 sm:grid-cols-2' }, limit('app', 'Most for the whole app in a month, in dollars'), limit('person', 'Most for each person in a month, in dollars')), el('div', {}, el('button', { className: 'btn', textContent: 'Set limits' })));
-  const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet');
+  const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet', s.testError ? el('strong', { textContent: `. Its test data is not used: ${s.testError}` }) : s.test ? `. The AI works with ${s.test} test records.` : '. The AI works with made-up records.');
   const from = o.git && el('p', { className: o.git.error ? '' : 'text-dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
     el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
@@ -302,7 +316,7 @@ async function refresh() {
   news();
   panel();
   const { job } = state;
-  if (job?.state !== 'checking' || testing || trying || stuck?.draft === job.draft) return;
+  if (job?.state !== 'checking' || testing || trying?.name || stuck?.draft === job.draft) return;
   let tried;
   try { tried = froze === job.id ? { bad: [`${onReal ? 'With real records: ' : ''}it froze the browser: something in it never ends, or takes far too long`], real: onReal } : await check(job.id); } catch (e) { if (e.status) notice = e.message; return; }
   froze = 0;
@@ -342,6 +356,8 @@ $('ask').onsubmit = e => {
   });
 };
 $('request').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); } };
+$('mode').onclick = () => attempt(async () => { if (trying?.as) leave(); else await testData(); });
+$('as').onchange = e => attempt(() => testData(e.target.value));
 $('manage').onclick = () => $('panel').showModal();
 document.addEventListener('visibilitychange', () => { disturbed = Date.now(); beat(); if (document.hidden) { line?.close(); heard = tried = 0; } else { stale = true; keepUp(); } }); // browsers slow down pages in the background, so what was being checked may have failed for that reason
 addEventListener('pagehide', () => { delete localStorage.running; });

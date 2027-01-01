@@ -5,7 +5,7 @@
   blockquote { @apply rounded-lg bg-soft px-3 py-2 whitespace-pre-wrap wrap-anywhere; }
 }
 #stage iframe { @apply absolute inset-0 size-full; }
-#stage.copy { @apply outline-3 -outline-offset-3 outline-dashed outline-key; }
+#stage.copy::after { content: ''; @apply pointer-events-none absolute inset-0 z-1 border-3 border-dashed border-key; }
 #stage.copy iframe:not(:last-child) { @apply invisible; }
 #news:not(:has(p:not(:empty))) { @apply hidden; }
 #ask:has(#request:placeholder-shown) + #hint { @apply hidden; } /* not by focus: then the buttons would move away under a click */

@@ -8,7 +8,7 @@ import { mirror } from './db.js';
 import { readApp, repository } from './git.js';
 import { mayRead, metrics } from './health.js';
 import { Refused, facts, own, same, samples } from './rules.js';
-import { connect, mismatch, read } from './sources.js';
+import { connect, mismatch, read, readTest } from './sources.js';
 import { begin, finish, sso } from './sso.js';
 import { access, open } from './store.js';
 import { styles, usesTailwind } from './tailwind.js';
@@ -255,7 +255,7 @@ const api = {
         people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
         groups: sso ? setting('groups') ?? {} : undefined, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
-        sources: Object.values(sources).map(({ name, about, at, error, rows }) => ({ name, about, at, error, rows })),
+        sources: Object.values(sources).map(({ name, about, at, error, rows, test, testError }) => ({ name, about, at, error, rows, test: test.length, testError })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
         waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), note: version(p.version).note,
@@ -301,14 +301,15 @@ const api = {
   },
   leave: me => { run('DELETE FROM session WHERE user=?', me.id); },
 
-  // A copy has today's records if it is `real`, made-up ones if it is `filled`, and none otherwise.
+  // A copy has today's records if it is `real`, made-up ones if it is `filled`, and none otherwise. Test data of other systems is in both of the last two.
   // shortcut: copies all records into memory; copy the file instead when they no longer fit
   copy(me, { version: id, filled, ...sent }) {
     const v = openable(me, id), { model, checks } = JSON.parse(v.app), key = randomUUID(), real = !!sent.real;
     const fakes = ['member', 'other', 'owner', ...model.roles].map(p => ({ id: p, name: p[0].toUpperCase() + p.slice(1), roles: ['member', 'other'].includes(p) ? [] : [p] }));
     if (filled) fakes.push({ id: 'gone', name: 'Someone who left', roles: [], gone: true });
+    const tests = Object.fromEntries(Object.values(sources).filter(s => s.test.length).map(s => [s.name, s.test]));
     const records = real ? db.prepare('SELECT * FROM record').iterate()
-      : filled ? samples(model, all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`).map(x => JSON.parse(x.model)), fakes) : [];
+      : filled ? samples(model, all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`).map(x => JSON.parse(x.model)), fakes, tests) : Object.keys(model.kinds).flatMap(k => own(tests, k) ?? []);
     // Someone can have the app open on several devices, and each of them tries the version on copies of its own.
     for (const [old] of [...copies].filter(([, c]) => c.for === me.id && c.real === real).slice(0, real ? -3 : -20)) drop(old);
     copies.set(key, { for: me.id, real, db: open(records), people: real ? people() : fakes, models: real ? judges(model) : [model] });
@@ -391,10 +392,10 @@ const byLink = () => { if (sso) throw new Refused('People sign in with their com
 const git = repository(() => { const l = one('SELECT version, user FROM live ORDER BY rowid DESC LIMIT 1'); if (l.user) { const v = version(l.version); return { id: v.id, app: JSON.parse(v.app), note: v.note }; } });
 
 async function refresh(s) {
-  try { if (await read(s, db)) { tick++; tell('tick'); } Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) {
-    s.error = String(e.message).slice(0, 300);
-    console.error(`sources/${s.name}.js: ${s.error}`);
-  }
+  const failed = (what, e) => { s[what] = String(e.message).slice(0, 300); console.error(`sources/${s.name}.js${what === 'error' ? '' : ', test data'}: ${s[what]}`); };
+  // Without the real records nobody can tell whether the test data is really something else.
+  try { if (await read(s, db)) { tick++; tell('tick'); } Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) { failed('error', e); s.test = []; }
+  if (!s.error) try { s.test = await readTest(s, db) ?? []; s.testError = null; } catch (e) { s.test = []; failed('testError', e); }
   flush();
   setTimeout(refresh, s.minutes * MINUTE, s).unref();
 }

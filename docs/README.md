@@ -83,6 +83,10 @@ export default {
     if (!res.ok) throw new Error(`the CRM answered ${res.status}`);
     return (await res.json()).map(c => ({ id: c.id, name: c.name, city: c.city }));
   },
+  // Can be left out. The same from the test side of that system: this is what the AI works with.
+  async readTest() {
+    return [{ id: 't1', name: 'Test customer', city: 'Testville' }];
+  },
 };
 ```
 
@@ -90,7 +94,9 @@ export default {
 - **Fields** can be `text`, `number`, `bool`, `date`, `time` or `choice`. Every row needs an `id` that stays the same.
 - **The app only reads it.** Nobody can change these records here, and nothing is written back.
 - **Only owners see new data until it is shared.** This also holds for a new field of a source that is already in use, and for whoever asked.
-- **The AI gets the names and fields, never the records.**
+- **The AI never gets the real records.** It gets the names, the fields and what `readTest` gives, which should come from a test system with a key of its own. New versions are tried on that data. Without `readTest`, records are made up.
+- **Test data that is real is refused.** If even one record is the same as a real one, none is used, and owners see why. This finds a mixed-up address, but not a copy where somebody changed a letter in each row. So never fill a test system with real people.
+- **Everyone can switch to test data** in the top bar. They then see their version with exactly the data the AI works with, as whichever role they choose, and can do anything there: nothing is kept.
 - **If a read fails or one row is wrong**, the last good records stay, and owners see why.
 
 ## Git, and building the container again

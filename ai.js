@@ -36,7 +36,7 @@ export async function think({ app, previous, wishes, taken, request, problems, s
     messages: [{ role: 'user', content: [
       block('app', show(app)), previous && block('previous', show(previous)),
       wishes.length && block('wishes', wishes.map((w, i) => `${i + 1}. ${w}`).join('\n')), taken.length && block('taken', taken.join(', ')),
-      Object.keys(sources).length && block('sources', Object.values(sources).map(s => `${s.name}: ${s.about}\n${JSON.stringify(s.fields)}`).join('\n')),
+      Object.keys(sources).length && block('sources', Object.values(sources).map(s => `${s.name}: ${s.about}\n${JSON.stringify(s.fields)}${s.test?.length ? `\nTest records: ${s.test.slice(0, 5).map(r => r.data.slice(0, 1000)).join('\n')}` : ''}`).join('\n')),
       block('request', request), problems.length && block('problems', problems.map(p => `- ${p}`).join('\n')),
     ].filter(Boolean).join('\n\n') }],
   }).finalMessage();

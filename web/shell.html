@@ -7,11 +7,12 @@
 <link rel="stylesheet" href="/shell.css">
 <script type="module" src="/shell.js"></script>
 <body class="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] bg-back text-sm text-text">
-<header id="bar" hidden class="flex items-center gap-3 border-b border-line bg-panel px-4 py-2">
+<header id="bar" hidden class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-2">
   <span id="logo" aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-lg bg-key font-bold text-on-key uppercase"></span>
   <strong id="name" class="min-w-0 truncate text-base font-semibold tracking-tight"></strong>
   <span id="own" hidden class="badge badge-key shrink-0">Your version</span>
-  <button type="button" id="manage" class="btn btn-quiet ml-auto max-w-1/2 shrink-0 px-2 py-1"></button>
+  <span class="ml-auto flex items-center gap-2"><select id="as" hidden aria-label="See it as" class="field w-auto px-2 py-1 text-sm"></select><button type="button" id="mode" aria-pressed="false" title="Shows the app with the data the AI works with, and never real data" class="btn px-2.5 py-1 aria-pressed:border-key aria-pressed:bg-key aria-pressed:text-on-key">Test data</button></span>
+  <button type="button" id="manage" class="btn btn-quiet max-w-1/2 shrink-0 px-2 py-1"></button>
 </header>
 <main id="stage" class="relative row-start-2 overflow-hidden"></main>
 <footer id="foot" hidden class="border-t border-line bg-panel px-3 py-3 sm:px-4">

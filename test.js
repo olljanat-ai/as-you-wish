@@ -716,6 +716,26 @@ describe('the container', { concurrency: 4 }, () => {
     await until(async () => (await anna.rows('customer')).length === 1, 'what is gone there is gone here');
   });
 
+  test('works with test data of other systems, and refuses real data as test data', async t => {
+    let test = [{ id: 1, name: 'Testila Oy', limit: 1 }, { id: 2, name: 'Koe Ab', limit: 2 }];
+    const crm = createServer((req, res) => res.writeHead(200).end(JSON.stringify(req.url === '/test' ? test : [{ id: 1, name: 'Kallio Oy', limit: 5000 }])));
+    t.after(() => { crm.close(); crm.closeAllConnections(); });
+    const dir = folder(t, { 'sources/customer.js': CRM.replace('async read()', "async readTest() { return (await fetch(process.env.CRM + '/test')).json(); },\n  async read()") });
+    const w = await world(t, () => withCustomers({ name: NAME }), { CRM: `http://127.0.0.1:${await listen(crm)}`, APP_DIR: dir }), read = () => until(async () => { const [s] = (await w.owner.call('state')).owner.sources; return (s.test || s.testError) && s; }, 'it is read');
+    assert.deepEqual([(await read()).test, (await read()).rows], [2, 1]);
+    const { version } = await w.owner.ask('customers');
+    assert.ok(w.asked[0].includes('Test records: {"name":"Testila Oy","limit":1}') && !w.asked[0].includes('Kallio'));
+    const names = async sent => { const { id } = await w.owner.call('copy', { version, ...sent }); return (await w.owner.rows('customer', { id, as: 'owner' })).map(r => r.name); };
+    assert.deepEqual(await names({ filled: true }), ['Testila Oy', 'Koe Ab']);
+    assert.deepEqual(await names({}), ['Testila Oy', 'Koe Ab']);
+    assert.deepEqual(await names({ real: true }), ['Kallio Oy']);
+    assert.ok(!JSON.stringify(await w.sql('SELECT data FROM app_record')).includes('Testila'), 'never among the real records');
+    test = [...test, { id: 9, name: 'Kallio Oy', limit: 5000 }];
+    await w.stop(); await w.start();
+    assert.match((await read()).testError, /same as real records/);
+    assert.ok(!JSON.stringify(await names({ filled: true })).match(/Testila|Kallio/), 'made up instead');
+  });
+
   test('lets an owner say no to data from other systems', async t => {
     const w = await world(t, () => '<note>An owner has to connect it.</note><datasource>Salaries</datasource>'), anna = await w.person('Anna');
     await anna.ask('Show salaries');
@@ -820,6 +840,7 @@ describe('the browser', { concurrency: 3 }, () => {
     const w = await world(t);
     await w.owner.ask('expenses'); await w.share();
     const [free, blocked] = await Promise.all(['Anna', 'Bob'].map(async name => visit((await w.link(name)).url))), asked = [];
+    await blocked.app.getByText('Nothing yet').waitFor();
     await blocked.route('**/events', route => route.abort()); await blocked.reload();
     await free.app.getByText('Nothing yet').waitFor(); await blocked.app.getByText('Nothing yet').waitFor();
     await sleep(1000);
@@ -1017,6 +1038,22 @@ describe('the browser', { concurrency: 3 }, () => {
     await owner.button('Close').click();
     await owner.app.getByRole('button', { name: 'Approve Train' }).waitFor();
     assert.equal(await owner.locator('#stage iframe').count(), 1);
+  });
+
+  test('shows people the data the AI works with, and keeps nothing of what they do there', async t => {
+    const w = await world(t);
+    await w.owner.ask('expenses'); await w.share();
+    const page = await visit((await w.link('Anna')).url), rows = () => w.sql('SELECT id FROM app_record');
+    await page.app.getByText('Nothing yet').waitFor();
+    await page.button('Test data').click();
+    await page.said('This is test data');
+    await page.getByLabel('See it as').selectOption('manager');
+    await page.app.getByRole('button', { name: /^Approve/ }).first().click();
+    await page.app.getByText('approved').first().waitFor();
+    assert.deepEqual(await rows(), []);
+    await page.button('Test data').click();
+    await page.app.getByText('Nothing yet').waitFor();
+    assert.equal(await page.getByLabel('See it as').isVisible(), false);
   });
 
   test('gets people out of a version that never ends', async t => {

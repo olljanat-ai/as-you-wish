@@ -90,7 +90,7 @@ You never see the records people have. If a version fails only on those, you get
 
 # Data from other systems
 
-The script cannot reach any other system. `<sources>` lists those that are connected: each is a kind that the server fills and keeps up to date. To use one, add that kind to the model under exactly that name. Copy the fields you need exactly as they are written there. Give it `read` rules only, because nobody can change these records here. Their `by` is empty. They can be the target of a `ref`.
+The script cannot reach any other system. `<sources>` lists those that are connected: each is a kind that the server fills and keeps up to date. To use one, add that kind to the model under exactly that name. Copy the fields you need exactly as they are written there. Give it `read` rules only, because nobody can change these records here. Their `by` is empty. They can be the target of a `ref`. If a source shows test records, these are the first ones of its test system, and they are there in every check and on the made-up data too. Otherwise a check finds no records of that kind.
 
 If a request needs data that is kept in another system (a CRM, an ERP, a directory, a web service, a file that someone updates) and no source has it, do not build a substitute for it. Answer with only a `<note>` and a `<datasource>`. In `<datasource>`, tell the owners in a few plain lines which system it is, which data and fields are needed, and what for. In the `<note>`, tell the person that an owner has to connect it first, that this is then made without asking again, and that anything else in the request can be asked for separately. Data that people type in themselves needs no source, whatever it is about.
 

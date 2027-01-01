@@ -153,14 +153,16 @@ export function facts(model) {
 // Made-up records to try a version on. What the rules let people save, someone will: so these have the longest, the oldest and the strangest of everything.
 // A field is empty in some of them unless every version so far required it, and a record that could be deleted has been. Whatever would break on
 // real records should break here first, because this is what the AI may be told about.
-export function samples(model, past, people) {
+// `given`: test data of other systems, which is used as it is.
+export function samples(model, past, people, given = {}) {
   const ever = kind => [model, ...past].map(m => own(m.kinds, kind)).filter(Boolean);
   return Object.entries(model.kinds).flatMap(([kind, def]) => {
+    if (own(given, kind)) return given[kind];
     const fields = Object.entries(def.fields).map(([f, d]) => {
       const all = ever(kind).map(k => own(k.fields, f));
       return [f, { ...d, required: all.every(x => x?.required), of: [...new Set(all.flatMap(x => x?.of ?? []))], gone: d.to && ever(d.to).some(k => k.delete?.length) }];
     });
-    const value = (d, i, j) => (!d.required && (!i || (i > 1 && (i + j) % 3 === 0)) ? null : d.gone && i === 4 ? 'deleted' : TYPES[d.type][2](d, i, people));
+    const value = (d, i, j) => (!d.required && (!i || (i > 1 && (i + j) % 3 === 0)) ? null : d.gone && i === 4 ? 'deleted' : own(given, d.to) ? given[d.to][(i + 5) % given[d.to].length].id : TYPES[d.type][2](d, i, people));
     return Array.from({ length: Math.min(20, Math.max(6, ...fields.map(([, d]) => d.of.length))) }, (_, i) => ({ id: `${kind}-${i}`, kind, by: people[i % people.length].id,
       at: new Date(Date.now() - i * 4e9).toISOString(), rev: 1, data: JSON.stringify(Object.fromEntries(fields.map(([f, d], j) => [f, value(d, i, j)]))) }));
   });
