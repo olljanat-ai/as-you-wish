@@ -20,7 +20,9 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
     note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT);
-  CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS spent(month TEXT NOT NULL, version INTEGER NOT NULL, user TEXT NOT NULL, cost INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS setting(name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
 const { flush, close } = await mirror(db, process.env.DATABASE_URL);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -79,10 +81,21 @@ const restart = (who, states, id = null) => run(`UPDATE version SET state=CASE W
 // A person whose private changes everybody has by now is back on everybody's version.
 const rejoin = u => { if (u.version && !pending(u).length) { run('UPDATE user SET version=NULL WHERE id=?', u.id); u.version = null; } };
 
+// What owners have set under Manage.
+const setting = name => { const s = one('SELECT value FROM setting WHERE name=?', name); return s && JSON.parse(s.value); };
+const set = (name, value) => { run('INSERT INTO setting VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value', name, JSON.stringify(value)); };
+
+// What the AI costs, in millionths of a dollar. Every call counts, also those that came to nothing.
+const month = () => new Date().toISOString().slice(0, 7);
+const spent = id => one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE month=? AND user=ifnull(?, user)', month(), id ?? null).n;
+// Whose limit for this month is used up, if any. A wish the AI is working on is finished, so the last one can go a little over it.
+const broke = me => { const { app: whole, person: each } = setting('limits') ?? {}; return whole != null && spent() >= whole * 1e6 ? 'app' : each != null && spent(me.id) >= each * 1e6 ? 'person' : null; };
+
 // Gives a person's next wish to the AI. One at a time per person, always on top of what everybody has by now.
 function advance(me) {
   rejoin(me);
   if (one(`SELECT 1 FROM version WHERE user=? AND state IN ('building', 'checking')`, me.id)) return;
+  if (broke(me)) return;
   const base = live(), started = Date.now();
   // Everybody's version moved on under a private one. Code is not merged: the same wishes are built again on the new version.
   if (me.version && !fits(me.version) && !one(`SELECT 1 FROM version WHERE parent=? AND source=? AND state<>'dropped'`, base, me.version))
@@ -103,7 +116,8 @@ async function build(id) {
   const obsolete = () => { const now = version(id); return now.state !== 'building' || now.started !== v.started; };
   try {
     const answer = await think({ app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
-      taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources });
+      taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources,
+      paid: cost => run('INSERT INTO spent VALUES(?,?,?,?)', month(), id, v.user, cost) });
     if (obsolete()) return;
     const result = apply(draft, answer);
     // Nothing is connected because someone wished for it. The wish waits until an owner has decided.
@@ -188,19 +202,19 @@ const api = {
     const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined', 'source') AND NOT seen`);
     return {
       me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
-      queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
+      broke: broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
       owner: isOwner(me) && {
         roles: roles(me),
         people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
-        git: git.status,
+        git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
         sources: Object.values(sources).map(({ name, about, at, error, rows }) => ({ name, about, at, error, rows })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
         waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), note: version(p.version).note,
-          requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
+          cost: pending(p).reduce((sum, v) => sum + one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE version=?', v.id).n, 0), requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
         history: all('SELECT version, user, at FROM live ORDER BY rowid DESC LIMIT 50').map((l, i, a) => ({ version: l.version, at: l.at, by: l.user && user(l.user).name,
           requests: a[i + 1] ? since(l.version, a[i + 1].version).map(v => v.request) : [] })),
       },
@@ -308,6 +322,11 @@ const owners = {
     run('UPDATE user SET gone=1, roles=?, version=NULL WHERE id=?', '[]', u.id);
     run('DELETE FROM session WHERE user=?', u.id);
     restart(u.id, `'building', 'checking'`);
+  },
+  limits(me, sent) {
+    const limits = Object.fromEntries(['app', 'person'].map(k => [k, sent[k] ?? null]));
+    if (!Object.values(limits).every(n => n === null || Number.isFinite(n) && n >= 0)) throw new Refused('A limit must be a number of dollars, or empty for none.');
+    set('limits', limits);
   },
   readmit: (me, { user: id }) => { run('UPDATE user SET gone=0 WHERE id=?', String(id)); },
 };

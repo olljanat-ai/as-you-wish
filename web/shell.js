@@ -193,6 +193,7 @@ function news() {
     return void ($('timer').textContent = `${job.seconds} s`);
   }
   if (job) { say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`); return void ($('busy').hidden = false); }
+  if (state.broke && queued) return say(`${queued === 1 ? 'Your wish waits' : `Your ${queued} wishes wait`}, because ${state.broke === 'app' ? 'this app has' : 'you have'} used up what wishes may cost this month. ${owner ? 'You can raise the limit under Manage.' : 'An owner can raise the limit.'} Everything else works as before.`, ...own);
   if (personal) return say(only, ...own);
   say();
 }
@@ -217,7 +218,7 @@ function panel() {
     const access = changes(w, t => !isCheck(t));
     return el('article', { className: CARD }, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
       more('Problems their browser reported to the AI', w.reports.map(r => el('li', { textContent: r }))),
-      el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}` }),
+      el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}${w.cost ? ` It cost ${dollars(w.cost)}.` : ''}` }),
       w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
         w.early.length > 0 && el('p', { textContent: `Something is stored under these new names already, and it may have been put there under other rules: ${w.early.join(', ')}. Try it on a copy to see it.` }),
         more('What changes in what is checked', changes(w, isCheck))]
@@ -238,6 +239,11 @@ function panel() {
     i > 0 ? button('Go back to this', () => share(h.version, true)) : el('span', { className: 'badge badge-good', textContent: 'Now' }));
   const wanted = w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
     el('div', { className: ROW }, button('It is connected, build it', () => call('connected', { version: w.version }), true), button('Do not connect', () => call('refuse', { version: w.version }))));
+  const dollars = n => `about ${(n / 1e6).toLocaleString('en', { style: 'currency', currency: 'USD' })}`;
+  const limit = (name, label) => el('label', { className: 'label' }, label, el('input', { className: 'field', name, type: 'number', min: 0, step: 'any', placeholder: 'No limit', value: o.limits[name] ?? '' }));
+  const limits = el('form', { className: CARD, onsubmit: e => { e.preventDefault(); const { app, person } = e.target.elements, n = x => x.value === '' ? null : Number(x.value); document.activeElement.blur(); attempt(() => call('limits', { app: n(app), person: n(person) })); } },
+    el('p', { textContent: `This month wishes have cost ${dollars(o.spent.all)}.` }), o.spent.people.length > 1 && el('ul', {}, o.spent.people.map(p => el('li', { textContent: `${p.name}: ${dollars(p.cost)}` }))),
+    el('div', { className: 'grid gap-3 sm:grid-cols-2' }, limit('app', 'Most for the whole app in a month, in dollars'), limit('person', 'Most for each person in a month, in dollars')), el('div', {}, el('button', { className: 'btn', textContent: 'Set limits' })));
   const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet');
   const from = o.git && el('p', { className: o.git.error ? '' : 'text-dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
@@ -245,6 +251,7 @@ function panel() {
     o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
     el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' })] : [invite]),
     ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
+    el('h2', { textContent: 'What wishes cost' }), limits,
     el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { className: 'card divide-y divide-line px-4 py-0' }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
 }
 

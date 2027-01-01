@@ -30,7 +30,7 @@ docker compose up -d --build
 docker compose logs app
 ```
 
-Open the sign-in link in the log and say what the app should do. Invite people under **Manage**. Every member can ask for changes, so set a spending limit in the Claude Console.
+Open the sign-in link in the log and say what the app should do. Invite people under **Manage**. Every member can ask for changes, and each one costs money: set a limit for a month there too. The amounts are estimates, so also set a spending limit in the Claude Console.
 
 ## One app, one container
 

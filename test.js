@@ -389,6 +389,26 @@ describe('the server', { concurrency: 4 }, () => {
     assert.equal((await w.owner.settled()).result.state, 'done');
   });
 
+  test('stops giving wishes to the AI when what they may cost is used up, and nothing else', async t => {
+    const w = await world(t, ({ problems }) => (problems ? EXAMPLE : '<note>x</note><js>broken'), { AI_PRICE: '1000000,0,0,1000000' }), anna = await w.person('Anna'), bob = await w.person('Bob'); // two dollars for each call
+    await assert.rejects(anna.call('limits', { app: 1 }), /Only an owner/);
+    await assert.rejects(w.owner.call('limits', { app: -1 }), /number of dollars/);
+    await w.owner.call('limits', { app: 7, person: 3 });
+    assert.ok((await anna.ask('expenses')).personal, 'what has begun is finished, and the second try counts too');
+    await anna.call('ask', { request: 'more' });
+    const state = await anna.call('state'), { owner } = await w.owner.call('state');
+    assert.deepEqual([state.broke, state.queued, state.job], ['person', 1, undefined]);
+    assert.deepEqual([owner.spent.all, owner.spent.people, owner.waiting[0].cost], [4e6, [{ name: 'Anna', cost: 4e6 }], 4e6]);
+    await anna.save('expense', { title: 'Taxi', amount: 1, status: 'sent' }).catch(e => assert.match(e.message, /once the change is shared/));
+    await bob.ask('expenses');
+    await w.owner.call('ask', { request: 'mine' });
+    assert.equal((await w.owner.call('state')).broke, 'app');
+    await w.stop(); await w.start();
+    assert.equal((await anna.call('state')).broke, 'app', 'a restart does not forget it');
+    await w.owner.call('limits', { app: null, person: null });
+    assert.equal((await anna.settled()).queued, 0, 'it goes on by itself');
+  });
+
   test('asks people before a wish shows the AI what is stored', async t => {
     const w = await world(t);
     await w.owner.ask('The Owner handles expenses'); await w.share();

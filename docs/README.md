@@ -31,6 +31,7 @@ For other people, put an HTTPS proxy or ingress in front that passes on the `Hos
 |---|---|
 | `DATABASE_URL` | `postgres://user:password@host/database?sslmode=verify-full`. One database for each app. Compose sets it. |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | The key, and a model if it should not be the newest Claude Opus |
+| `AI_PRICE` | For the estimate of what wishes cost: dollars for a million tokens of input, cache writing, cache reading and output. `4,5,0.2,20` if not set. |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
 | `GIT_REMOTE`, `GIT_BRANCH`, `GIT_TOKEN`, `GIT_USER` | Where the app is written to, see below |
 | `PORT`, `HOST` | Where it listens. In the image: `3000`, `0.0.0.0` |

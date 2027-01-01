@@ -20,7 +20,13 @@ const block = (tag, body) => `<${tag}>\n${body}\n</${tag}>`;
 const show = app => [block('model', JSON.stringify(app.model)), block('page', app.page), block('js', app.js), block('checks', JSON.stringify(app.checks, null, 1))].join('\n');
 
 let claude, model;
-export async function think({ app, previous, wishes, taken, request, problems, sources = {} }) {
+// Dollars for a million tokens: read, read and remembered, read from memory, written. Only an estimate: prices change, and AI_PRICE is how to keep up.
+const PRICE = (process.env.AI_PRICE ?? '4,5,0.2,20').split(',').map(Number);
+if (PRICE.length !== 4 || !PRICE.every(n => n >= 0)) throw new Error('AI_PRICE must be four numbers, such as 4,5,0.2,20');
+const cost = u => Math.round([u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens].reduce((sum, n, i) => sum + (n ?? 0) * PRICE[i], 0)); // in millionths of a dollar
+
+// `paid` is told what it cost, also when the answer is of no use.
+export async function think({ app, previous, wishes, taken, request, problems, sources = {}, paid }) {
   claude ??= new Anthropic({ maxRetries: 4 });
   // The newest Opus the key can use, so the same wishes get better code over time. Set ANTHROPIC_MODEL to pin one.
   model ??= process.env.ANTHROPIC_MODEL ?? (await claude.models.list()).data.find(m => m.id.startsWith('claude-opus-')).id;
@@ -34,6 +40,7 @@ export async function think({ app, previous, wishes, taken, request, problems, s
       block('request', request), problems.length && block('problems', problems.map(p => `- ${p}`).join('\n')),
     ].filter(Boolean).join('\n\n') }],
   }).finalMessage();
+  paid?.(cost(reply.usage));
   if (reply.stop_reason === 'refusal') throw new Refused('The AI declined this request.');
   if (reply.stop_reason !== 'end_turn') throw new Refused('The change was too large to make in one go. Ask for a smaller step.');
   return reply.content.filter(b => b.type === 'text').map(b => b.text).join('');
