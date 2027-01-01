@@ -287,6 +287,21 @@ describe('the server', { concurrency: 4 }, () => {
     assert.equal(await w.stop('SIGTERM'), 0, 'open connections do not keep it from stopping');
   });
 
+  test('sends its security headers with every answer, and lets no other site in', async t => {
+    const w = await world(t), { version } = await w.owner.call('state'), cookie = w.owner.cookie, evil = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site', cookie };
+    const ask = (path, method = 'GET', headers = { cookie }) => new Promise((done, fail) => request(w.url + path, { method, headers }, res => { res.destroy(); done(res); }).on('error', fail).end());
+    for (const [path, method, headers] of [['/'], ['/shell.js'], [`/app/${version}`], ['/events'], ['/nothing'], ['/state', 'POST'], ['/state', 'POST', evil], ['/state', 'OPTIONS', { ...evil, 'access-control-request-method': 'POST' }], ['/', 'GET', evil]]) {
+      const { headers: h, statusCode } = await ask(path, method, headers), at = `${method} ${path}`;
+      assert.deepEqual(Object.keys(h).filter(k => k.startsWith('access-control')), [], at);
+      if (method === 'OPTIONS' || method === 'POST') assert.equal(statusCode, 403, at);
+      for (const [name, is] of Object.entries({ 'cache-control': /^no-store$/, 'x-content-type-options': /^nosniff$/, 'referrer-policy': /^no-referrer$/, 'cross-origin-opener-policy': /^same-origin$/, 'cross-origin-resource-policy': /^same-origin$/, 'permissions-policy': /camera=\(\)/ })) assert.match(h[name] ?? '', is, `${at}: ${name}`);
+      assert.match(h['content-security-policy'], path.startsWith('/app/') ? /default-src 'none'.*frame-ancestors 'self'/ : /^default-src 'none'.*frame-ancestors 'none'/, at);
+      assert.equal(h['x-frame-options'], path.startsWith('/app/') ? 'SAMEORIGIN' : 'DENY');
+      assert.equal(h['strict-transport-security'], undefined);
+    }
+    assert.match((await ask('/', 'GET', { host: 'app.example' })).headers['strict-transport-security'], /^max-age=\d{8}$/);
+  });
+
   test('keeps what only owners may do to owners, and writes it down', async t => {
     const w = await world(t), anna = await w.person('Anna'), sent = { user: anna.id, version: 1, roles: ['owner'], name: 'Queen' };
     for (const fn of ['share', 'decline', 'invite', 'link', 'rename', 'roles', 'signout', 'dismiss']) await assert.rejects(anna.call(fn, sent), /Only an owner/, fn);

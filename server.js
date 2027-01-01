@@ -234,7 +234,7 @@ setInterval(() => { hangUp(); for (const p of pages) p.res.write('event: beat\nd
 function listen(req, res, me) {
   const page = { res, user: me.id, session: hash(crumb(req, cookie(req))) }, mine = [...pages].filter(p => p.user === me.id);
   if (mine.length >= 20) hang(mine[0]);
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff' });
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'x-accel-buffering': 'no' });
   res.write('event: beat\ndata: \n\n');
   pages.add(page);
   res.on('close', () => pages.delete(page));
@@ -435,7 +435,7 @@ const setCookie = (req, name, value, seconds, site = 'Strict') => `${name}=${val
 
 // The two steps of signing in with a company account: off to the provider, and back with its answer.
 async function company(req, res, path) {
-  const origin = `${local(req) ? 'http' : 'https'}://${req.headers.host}`, name = local(req) ? 'o' : '__Host-o', go = (to, ...cookies) => res.writeHead(302, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': cookies }).end();
+  const origin = `${local(req) ? 'http' : 'https'}://${req.headers.host}`, name = local(req) ? 'o' : '__Host-o', go = (to, ...cookies) => res.writeHead(302, { location: to, 'set-cookie': cookies }).end();
   try {
     if (path === '/sso') { const { url, keep } = await begin(origin); return go(url, setCookie(req, name, keep, 600, 'Lax')); } // a stricter cookie would not come back with the answer
     const who = await finish(origin, req.url.slice(path.length), crumb(req, name)), known = person(one('SELECT * FROM user WHERE sub=?', who.sub));
@@ -452,7 +452,7 @@ async function company(req, res, path) {
     go('/', setCookie(req, cookie(req), t, COMPANY / 1000), setCookie(req, name, '', 0, 'Lax'));
   } catch (e) {
     if (!(e instanceof Refused)) console.error(`Sign-in failed: ${e.message}${e.cause ? ` (${e.cause.message ?? JSON.stringify(e.cause)})` : ''}`);
-    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(`${e instanceof Refused ? e.message : 'Signing in did not work.'}\n\nOpen ${origin} to try again.`);
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end(`${e instanceof Refused ? e.message : 'Signing in did not work.'}\n\nOpen ${origin} to try again.`);
   }
 }
 
@@ -470,9 +470,16 @@ const health = () => metrics([
   ['memory_bytes', 'gauge', 'Memory in use.', process.memoryUsage.rss()],
 ]);
 
+// On every answer, whatever it is. There are no CORS headers on purpose: without them browsers let no other site read anything from here.
+// Origin-Agent-Cluster is left out as well: with it, a version that never ends also froze the page around it in Chromium.
+const HEADERS = { 'cache-control': 'no-store', 'content-security-policy': `default-src 'none'; frame-ancestors 'none'`, 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  'x-dns-prefetch-control': 'off', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin', 'x-permitted-cross-domain-policies': 'none',
+  'permissions-policy': ['accelerometer', 'bluetooth', 'camera', 'display-capture', 'geolocation', 'gyroscope', 'hid', 'magnetometer', 'microphone', 'midi', 'payment', 'publickey-credentials-get', 'screen-wake-lock', 'serial', 'usb'].map(f => `${f}=()`).join(', ') };
+
 const server = createServer(async (req, res) => {
-  const send = (status, type, content, headers = {}) => res.writeHead(status, { 'content-type': type + '; charset=utf-8', 'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off', 'cross-origin-opener-policy': 'same-origin', ...headers }).end(content);
+  for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
+  if (!local(req)) res.setHeader('strict-transport-security', 'max-age=31536000'); // other names are only reached over HTTPS
+  const send = (status, type, content, headers = {}) => res.writeHead(status, { 'content-type': type + '; charset=utf-8', ...headers }).end(content);
   // Nobody hears of anything that could still be lost, not even of what someone else has just done.
   const reply = async (status, value, headers) => { const text = JSON.stringify(value ?? {}); await flush(); send(status, 'application/json', text, headers); };
   try {
@@ -486,7 +493,7 @@ const server = createServer(async (req, res) => {
       if (me && path === '/events') return listen(req, res, me);
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
       const [csp, html] = await page(openable(me, Number(path.slice(5))));
-      return send(200, 'text/html', html, { 'content-security-policy': csp });
+      return send(200, 'text/html', html, { 'content-security-policy': csp, 'x-frame-options': 'SAMEORIGIN' });
     }
     // Browsers send this header with every request from a page, and no page can fake it.
     if (req.method !== 'POST' || req.headers['sec-fetch-site'] !== 'same-origin') return reply(403, { error: 'Only the app itself can do this.' });

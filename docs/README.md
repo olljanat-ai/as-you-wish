@@ -22,10 +22,19 @@ Compose starts PostgreSQL as well, and keeps its data in a volume. To use a data
 
 ```sh
 docker build -t club .
-docker run -d --name club --restart unless-stopped --env-file .env -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --cap-drop ALL club
+docker run -d --name club --restart unless-stopped --env-file .env -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges club
+```
+
+Both containers run as an ordinary user, without any capabilities, and cannot write to their own files. In Kubernetes this fits the strictest level, `restricted`:
+
+```yaml
+securityContext: { runAsNonRoot: true, runAsUser: 1000, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, seccompProfile: { type: RuntimeDefault } }
+# and an emptyDir at /tmp
 ```
 
 For other people, put an HTTPS proxy or ingress in front that passes on the `Host` header. The app needs a host name of its own. Each open page keeps one connection to `/events`, over which it hears of changes. Let the proxy pass it on without collecting it first. If that does not work, pages ask every 1.5 seconds instead.
+
+The app sends its security headers itself, so the proxy should neither remove them nor add CORS headers. Without CORS headers, browsers let no other site read anything from the app.
 
 | Setting | Meaning |
 |---|---|
