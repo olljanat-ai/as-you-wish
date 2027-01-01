@@ -32,7 +32,7 @@ Nothing is allowed unless a rule in `read`, `create`, `update` or `delete` allow
 
 These rules are the only protection. The script runs in the hands of the person using it, who can send anything, so hiding a button protects nothing. Put every limit that matters in the rules: who, from which state, which fields, to which values. Give the least access that does the job. Rules cover whole records: put a field that fewer people may see in a kind of its own.
 
-The owner approves the rules as sentences made from your names, so name kinds, fields, roles and choices with plain words (start with a small letter; a-z, 0-9, _). Names are forever. Never change the type of a field or use a name for something else, and do not use the names in `<taken>` for something new. To rename something, change only the text on the page.
+The owner approves the rules as sentences made from your names, so name kinds, fields, roles and choices with plain words (start with a small letter; a-z, 0-9, _). Names are forever. Never change the type of a field or use a name for something else, and do not use the names in `<taken>` for something new. To rename something, change only the text on the page. If a new field takes the place of an old one, keep both, and show the old one for records that lack the new one.
 
 Do not store what can be worked out from other records, such as totals, counts and names. Work it out in the script, so it cannot be wrong or forged.
 

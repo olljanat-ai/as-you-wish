@@ -134,6 +134,14 @@ describe('rules', () => {
     assert.equal(bob.list('task').length, 1);
   });
 
+  test('let two versions share records, because a save keeps what its version does not know', () => {
+    const db = open(':memory:'), newer = withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, project: { type: 'text' } } } });
+    const { anna } = everyone(db, newer, EXPENSES.model), { mia } = everyone(db, EXPENSES.model);
+    const { id, rev } = anna.save('expense', { title: 'Taxi', amount: 12, status: 'sent', project: 'X' });
+    assert.equal('project' in mia.save('expense', { id, rev, status: 'approved' }), false);
+    assert.deepEqual(anna.list('expense').map(x => [x.status, x.project]), [['approved', 'X']]);
+  });
+
   test('with any mistake in them are refused, because a misspelt condition could open access', () => {
     assert.deepEqual(problems(EXPENSES.model), []);
     const spoil = change => { const model = structuredClone(EXPENSES.model); change(model.kinds.expense, model); return problems(model).length; };
@@ -178,6 +186,12 @@ describe('the answer of the AI', () => {
     }
     assert.equal(apply(EXPENSES, '<note>Which currency?</note>').changed, false);
     assert.match(review({ ...EXPENSES, js: 'other' }, EXPENSES, [], [])[0], /add or change a check/);
+  });
+
+  test('cannot give a name a new meaning, not even one that nobody has any more', () => {
+    const { amount, ...others } = EXPENSES.model.kinds.expense.fields, having = fields => ({ ...EXPENSES, model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields } }) });
+    const without = having(others), before = [EXPENSES.model, without.model], about = type => review(having({ ...others, amount: { type } }), without, before, []).filter(b => b.startsWith('model:'));
+    assert.deepEqual([about('text'), about('number')], [['model: expense.amount has been number before and cannot become text, choose another name'], []]);
   });
 
   test('cannot keep the server busy, however odd it is', () => {
@@ -448,6 +462,37 @@ describe('the browser', { concurrency: 3 }, () => {
     for (const where of ['With made-up records, as member: opening the app', 'With made-up records, as manager: opening the app', 'Check "Notes are optional", as member: click Send']) assert.match(w.asked[2], new RegExp(`- ${where}: ${problem}`));
   });
 
+  test('tries an earlier version with what was saved since, before everyone goes back to it', async t => {
+    const fields = { ...EXPENSES.model.kinds.expense.fields, amount: { type: 'number' } };
+    const w = await world(t, ({ request }) => (request === 'expenses' ? EXAMPLE : answer({ note: 'The amount is optional.', model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields } }), js: EXPENSES.js.replace('x.amount.to', 'x.amount?.to') })));
+    await w.owner.ask('expenses'); await w.share();
+    const anna = await w.person('Anna'), link = async id => `${w.url}/#join=${(await w.owner.call('link', { user: id })).link}`;
+    const [hers, owner] = await Promise.all([visit(await link(anna.id)), visit(await link((await w.owner.call('state')).me.id))]);
+    await hers.app.getByLabel('Title').click(); // she is in the middle of something, so her page stays as it is
+    await w.owner.ask('amounts are optional'); await w.share();
+    await hers.said('A new version is ready.');
+    const broke = hers.waitForEvent('pageerror');
+    await anna.save('expense', { title: 'Later', status: 'sent' });
+    assert.match((await broke).message, /toLocaleString/, 'the version she still sees cannot show this');
+    await sleep(2000);
+    assert.equal(await hers.locator('#said').innerText(), 'A new version is ready.', 'which is all she needs to know');
+    await hers.button('Show it').click();
+    await hers.app.getByText('Later').waitFor();
+
+    const goBack = async answer => {
+      const asked = owner.waitForEvent('dialog').then(d => { d[answer](); return d.message(); });
+      await owner.button('Manage').click();
+      await owner.button('Go back to this').first().click();
+      return asked;
+    };
+    assert.match(await goBack('dismiss'), /does not work with everything that may have been saved since/);
+    await owner.said('Not shared, because it did not pass');
+    assert.equal((await anna.call('state')).version, 3);
+    await goBack('accept');
+    await owner.said('Everyone has this version now.');
+    assert.equal((await anna.call('state')).version, 2);
+  });
+
   test('never tells the AI about real records, whatever the code of the AI tries', async t => {
     const secret = 'Kallio 0401234567', when = way => `\napp.watch('expense',rows=>{const secret=rows.find(x=>x.title[0]==='K')?.title;if(secret){${way}}})`;
     const ways = { // where the code puts the record, and what is left of it when the person agrees to tell the AI
@@ -489,7 +534,7 @@ describe('the browser', { concurrency: 3 }, () => {
         await page.said('Something went wrong in the app.');
         await page.button('Ask for a fix').click();
         assert.match(await page.getByLabel('What should be different?').inputValue(), /^This went wrong in the app: TypeError in line \d+ of the script\nIt happened when I $/);
-        const asked = new Promise(done => page.once('dialog', d => { done(d.message()); d.dismiss(); }));
+        const asked = page.waitForEvent('dialog').then(d => { d.dismiss(); return d.message(); });
         await page.wish(`${secret} is missing`);
         assert.match(await asked, /it contains what is stored in the app: “Kallio 0401234567”/);
         assert.equal(await page.getByLabel('What should be different?').inputValue(), `${secret} is missing`, 'they can change it');

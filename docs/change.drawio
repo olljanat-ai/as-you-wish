@@ -1,0 +1,158 @@
+<mxfile host="technical-pictures">
+  <diagram name="Page-1" id="d">
+    <mxGraphModel dx="1200" dy="900" grid="1" gridSize="5" guides="1" page="0" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="How a change reaches people" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=20;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#000000;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="12" width="1440" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="A new version is a row in the database: nothing is built, nothing restarts, and nobody is interrupted." style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="20" y="44" width="1440" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ai" value="Claude" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#f3e5f5;strokeColor=#6a1b9a;fontColor=#4a148c;" vertex="1" parent="1">
+          <mxGeometry x="20" y="90" width="734" height="172" as="geometry" />
+        </mxCell>
+        <mxCell id="server" value="Server: the same process all the time" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#e3f2fd;strokeColor=#1565c0;fontColor=#0d47a1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="302" width="1440" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="asker" value="The person who asked" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#fff8e1;strokeColor=#f9a825;fontColor=#8d6e00;" vertex="1" parent="1">
+          <mxGeometry x="20" y="472" width="1440" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="owner" value="An owner" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#fce4ec;strokeColor=#ad1457;fontColor=#880e4f;" vertex="1" parent="1">
+          <mxGeometry x="20" y="672" width="1440" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="rest" value="Everyone else" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#e8f5e9;strokeColor=#2e7d32;fontColor=#1b5e20;" vertex="1" parent="1">
+          <mxGeometry x="20" y="842" width="1440" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="wish" value="Writes a wish, and goes on using version 7" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="asker">
+          <mxGeometry x="25" y="50" width="205" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="store" value="Stores the wish as a new row, version 8, and sends Claude the app and the wishes" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#1565c0;fontColor=#000000;" vertex="1" parent="server">
+          <mxGeometry x="25" y="45" width="442" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="write" value="Writes the change: rules, page, script, and checks that prove it works" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ede7f6;strokeColor=#5e35b1;fontColor=#000000;fontStyle=1;" vertex="1" parent="ai">
+          <mxGeometry x="262" y="72" width="442" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="gate" value="Refuses rules with a mistake in them,&#10;and a new type for an old name" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#1565c0;fontColor=#000000;" vertex="1" parent="server">
+          <mxGeometry x="499" y="45" width="442" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="try" value="Their browser tries version 8 out of sight: in every role, on made-up records, with every check. Then it opens it on a copy of today's records." style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="asker">
+          <mxGeometry x="499" y="50" width="442" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="has" value="Has version 8, with the real data, and can undo it" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="asker">
+          <mxGeometry x="973" y="50" width="205" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="agree" value="Reads the wish and the new rights in plain words, can try it on a copy, and agrees" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="owner">
+          <mxGeometry x="973" y="35" width="205" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="point" value="Points everyone to version 8" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#1565c0;fontColor=#000000;" vertex="1" parent="server">
+          <mxGeometry x="1210" y="45" width="205" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="seven" value="Go on using version 7, on the same data, and notice nothing" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="rest">
+          <mxGeometry x="25" y="40" width="1153" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="eight" value="Have version 8 within 2 s. Whoever is typing is asked first" style="rounded=1;arcSize=10;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;fillColor=#ffffff;strokeColor=#616161;fontColor=#000000;" vertex="1" parent="rest">
+          <mxGeometry x="1210" y="40" width="205" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.829268;exitY=0;exitDx=0;exitDy=0;entryX=0.384615;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="wish" target="store">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b1" value="1" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="225" y="438" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.766968;exitY=0;exitDx=0;exitDy=0;entryX=0.230769;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="store" target="write">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b2" value="2" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="394" y="268" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.674208;exitY=1;exitDx=0;exitDy=0;entryX=0.138009;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="write" target="gate">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b3" value="3" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="590" y="268" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="f2" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#e8590c;dashed=1;dashPattern=8 5;exitX=0.386878;exitY=0;exitDx=0;exitDy=0;entryX=0.923077;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="gate" target="write">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="f1" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#e8590c;dashed=1;dashPattern=8 5;exitX=0.386878;exitY=0;exitDx=0;exitDy=0;entryX=0.386878;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="try" target="gate">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="fl" value="what went wrong,&#10;at most 4 times" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=12;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#a63a0b;" vertex="1" parent="1">
+          <mxGeometry x="700" y="436" width="120" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.766968;exitY=1;exitDx=0;exitDy=0;entryX=0.766968;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gate" target="try">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b4" value="4" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="868" y="438" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="try" target="has">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b5" value="5" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="asker">
+          <mxGeometry x="943" y="54" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.497561;exitY=1;exitDx=0;exitDy=0;entryX=0.497561;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="has" target="agree">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b6" value="6" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="1105" y="638" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.195122;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="agree" target="point">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1270" y="747" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b7" value="7" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="1280" y="638" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;exitX=0.804878;exitY=1;exitDx=0;exitDy=0;entryX=0.804878;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="point" target="eight">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="b8" value="8" style="ellipse;fillColor=#1565c0;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontSize=14;fontFamily=Helvetica;html=0;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="1405" y="638" width="28" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="back" value="Undo and going back only point to an earlier version again. No data is lost." style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=12;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#a63a0b;fontStyle=1;" vertex="1" parent="server">
+          <mxGeometry x="973" y="53" width="205" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="Legend" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=14;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#ffffff;strokeColor=#9e9e9e;fontColor=#424242;" vertex="1" parent="1">
+          <mxGeometry x="794" y="90" width="666" height="172" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-e0" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#1565c0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="814" y="144" as="sourcePoint" />
+            <mxPoint x="864" y="144" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend-t0" value="Steps 1 to 8" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=13;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#000000;" vertex="1" parent="legend">
+          <mxGeometry x="90" y="44" width="566" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-e1" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#e8590c;dashed=1;dashPattern=8 5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="814" y="178" as="sourcePoint" />
+            <mxPoint x="864" y="178" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend-t1" value="Back to Claude: what went wrong on made-up records" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=13;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#e8590c;" vertex="1" parent="legend">
+          <mxGeometry x="90" y="78" width="566" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-note" value="What goes wrong only on real records stays with the person. Claude gets one fixed sentence about it, such as “TypeError in line 12 of the script”, and only if the person agrees.&#10;Measured with a real model: the first version of an app took 63 to 86 s, later changes 9 to 45 s." style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=12;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#424242;" vertex="1" parent="legend">
+          <mxGeometry x="20" y="112" width="626" height="52" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

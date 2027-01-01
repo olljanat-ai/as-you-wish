@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1210" height="682" viewBox="0 0 1210 682">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="bold" fill="#000000" text-anchor="start"><tspan x="24" y="33.0">Old and new versions share the same records</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#555555" text-anchor="start"><tspan x="24" y="59.3">A name keeps one meaning forever, so nothing people have saved ever has to be converted.</tspan></text>
+<rect x="20" y="90" width="270" height="120" rx="2" fill="#eef3fb" stroke="#5c7cba" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#2b4a83" text-anchor="start"><tspan x="36" y="112.3">Version 6, can come back</tspan></text>
+<rect x="40" y="130" width="230" height="60" rx="6" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="155" y="164.6">Knows event and answer</tspan></text>
+<rect x="320" y="90" width="270" height="120" rx="2" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#1b5e20" text-anchor="start"><tspan x="336" y="112.3">Version 7, everyone</tspan></text>
+<rect x="340" y="130" width="230" height="60" rx="6" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="455" y="155.8">Knows event, answer</tspan><tspan x="455" y="173.3">and note</tspan></text>
+<rect x="620" y="90" width="270" height="120" rx="2" fill="#fff8e1" stroke="#f9a825" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#8d6e00" text-anchor="start"><tspan x="636" y="112.3">Version 8, only Anna so far</tspan></text>
+<rect x="640" y="130" width="230" height="60" rx="6" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="755" y="155.8">Knows event, answer,</tspan><tspan x="755" y="173.3">note and guests</tspan></text>
+<rect x="920" y="90" width="270" height="120" rx="2" fill="#fdecea" stroke="#c62828" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#8e1b1b" text-anchor="start"><tspan x="936" y="112.3">A version with a mistake</tspan></text>
+<rect x="940" y="130" width="230" height="60" rx="6" fill="#fde0dc" stroke="#c62828" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#c62828" text-anchor="middle"><tspan x="1055" y="155.8">Turns answer</tspan><tspan x="1055" y="173.3">into a number</tspan></text>
+<rect x="20" y="280" width="1170" height="56" rx="5.6" fill="#d9480f" stroke="#a63a0b" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="605" y="313.2">Server: a name keeps its type forever, and everyone's rules apply to every version</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#6a1b9a" text-anchor="start"><tspan x="169" y="249.4">reads and writes</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#c62828" text-anchor="start"><tspan x="1104" y="250.4">refused</tspan></text>
+<rect x="20" y="400" width="1170" height="262" rx="2" fill="#ffffff" stroke="#0078d4" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0b4a8b" text-anchor="start"><tspan x="36" y="422.3">Records in the database file of the app</tspan></text>
+<rect x="230" y="442" width="130" height="32" rx="3.2" fill="#424242" stroke="#424242" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="295" y="462.6">added by</tspan></text>
+<rect x="365" y="442" width="220" height="32" rx="3.2" fill="#424242" stroke="#424242" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="475" y="462.6">event</tspan></text>
+<rect x="590" y="442" width="150" height="32" rx="3.2" fill="#424242" stroke="#424242" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="665" y="462.6">answer</tspan></text>
+<rect x="745" y="442" width="260" height="32" rx="3.2" fill="#424242" stroke="#424242" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="875" y="462.6">note</tspan></text>
+<rect x="1010" y="442" width="150" height="32" rx="3.2" fill="#424242" stroke="#424242" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1085" y="462.6">guests</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="start"><tspan x="49" y="503.4">saved with version 6</tspan></text>
+<rect x="230" y="480" width="130" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="240" y="502.6">Bob</tspan></text>
+<rect x="365" y="480" width="220" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="375" y="502.6">Clean-up day</tspan></text>
+<rect x="590" y="480" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="600" y="502.6">coming</tspan></text>
+<rect x="745" y="480" width="260" height="36" rx="3.6" fill="#ffffff" stroke="#bdbdbd" stroke-width="1" stroke-dasharray="6 4"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#757575" text-anchor="middle"><tspan x="875" y="502.6">empty</tspan></text>
+<rect x="1010" y="480" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#bdbdbd" stroke-width="1" stroke-dasharray="6 4"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#757575" text-anchor="middle"><tspan x="1085" y="502.6">empty</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="start"><tspan x="49" y="545.4">saved with version 7</tspan></text>
+<rect x="230" y="522" width="130" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="240" y="544.5">Carla</tspan></text>
+<rect x="365" y="522" width="220" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="375" y="544.5">Clean-up day</tspan></text>
+<rect x="590" y="522" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="600" y="544.5">coming</tspan></text>
+<rect x="745" y="522" width="260" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="755" y="544.5">brings a ladder</tspan></text>
+<rect x="1010" y="522" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#bdbdbd" stroke-width="1" stroke-dasharray="6 4"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#757575" text-anchor="middle"><tspan x="1085" y="544.5">empty</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="start"><tspan x="49" y="587.4">saved with version 8</tspan></text>
+<rect x="230" y="564" width="130" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="240" y="586.5">Anna</tspan></text>
+<rect x="365" y="564" width="220" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="375" y="586.5">Clean-up day</tspan></text>
+<rect x="590" y="564" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="600" y="586.5">coming</tspan></text>
+<rect x="745" y="564" width="260" height="36" rx="3.6" fill="#ffffff" stroke="#bdbdbd" stroke-width="1" stroke-dasharray="6 4"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#757575" text-anchor="middle"><tspan x="875" y="586.5">empty</tspan></text>
+<rect x="1010" y="564" width="150" height="36" rx="3.6" fill="#ffffff" stroke="#e0e0e0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start"><tspan x="1020" y="586.5">2</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#a63a0b" text-anchor="start"><tspan x="49" y="627.4">A version shows the fields it knows. What an older record lacks is empty. A save keeps the fields its version does not know,</tspan><tspan x="49" y="642.4">so going back to an older version loses nothing either.</tspan></text>
+<polyline points="155,190 155.00039,268.00000000015" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="155.00045,280 148.50039000008127,268.00003250015 161.50038999991875,267.99996750015003" fill="#6a1b9a"/>
+<polyline points="455,190 455.00012999999996,268.00000000001666" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="455.00014999999996,280 448.500130000009,268.00001083334996 461.5001299999909,267.99998916668335" fill="#6a1b9a"/>
+<polyline points="755,190 754.99987,268.00000000001666" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="754.99985,280 748.499870000009,267.99998916668335 761.499869999991,268.00001083334996" fill="#6a1b9a"/>
+<polyline points="1055,190 1054.999604,269.200000000135" fill="none" stroke="#c62828" stroke-width="2"/>
+<polygon points="1054.99955,280 1049.1996040000727,269.199971000135 1060.7996039999275,269.200029000135" fill="#c62828"/>
+<polyline points="605,336 605,388" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="605,400 598.5,388 611.5,388" fill="#6a1b9a"/>
+<ellipse cx="1079" cy="245" rx="14" ry="14" fill="#c62828" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1079" y="249.6">×</tspan></text>
+</svg>

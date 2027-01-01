@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="970" viewBox="0 0 1480 970">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="bold" fill="#000000" text-anchor="start"><tspan x="24" y="33.0">Several apps on one shared web server</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#555555" text-anchor="start"><tspan x="24" y="59.3">One copy of the framework runs every app. Code written by the AI runs only in people's browsers, never on the server.</tspan></text>
+<rect x="20" y="90" width="960" height="150" rx="2" fill="#f5f5f5" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="36" y="112.3">People's browsers</tspan></text>
+<rect x="50" y="140" width="390" height="70" rx="7" fill="#ede7f6" stroke="#5e35b1" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle"><tspan x="245" y="170.8">The app, written by the AI</tspan><tspan x="245" y="188.3">locked in: no network, no storage, no cookies</tspan></text>
+<rect x="560" y="140" width="390" height="70" rx="7" fill="#ffffff" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="755" y="170.8">The page around it, part of the framework</tspan><tspan x="755" y="188.3">sign-in, wishes, sharing, trying versions out</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="middle"><tspan x="500" y="163.4">messages only</tspan></text>
+<rect x="1040" y="90" width="420" height="150" rx="2" fill="#f5f5f5" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="1056" y="112.3">Anthropic</tspan></text>
+<rect x="1070" y="140" width="360" height="70" rx="7" fill="#ede7f6" stroke="#5e35b1" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle"><tspan x="1250" y="170.8">Claude</tspan><tspan x="1250" y="188.3">writes each change</tspan></text>
+<rect x="20" y="370" width="1440" height="580" rx="2" fill="#f3f8fd" stroke="#0078d4" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0b4a8b" text-anchor="start"><tspan x="36" y="392.3">Shared web server</tspan></text>
+<rect x="50" y="430" width="930" height="66" rx="6.6" fill="#d9480f" stroke="#a63a0b" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="515" y="458.2">The web server that is already there, such as nginx</tspan><tspan x="515" y="478.2">HTTPS, and one host name for each app</tspan></text>
+<rect x="50" y="560" width="216" height="270" rx="2" fill="#f5f5f5" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="66" y="815.5">Your other sites</tspan></text>
+<rect x="58" y="585" width="200" height="70" rx="7" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="158" y="624.5">Not touched</tspan></text>
+<rect x="288" y="560" width="216" height="270" rx="2" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0d47a1" text-anchor="start"><tspan x="304" y="815.5">club.example.com</tspan></text>
+<rect x="296" y="585" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="396" y="607.0">Process of this app</tspan><tspan x="396" y="624.5">allows each read and write</tspan><tspan x="396" y="642.0">by the rules, or refuses it</tspan></text>
+<rect x="296" y="715" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="396" y="737.0">Its database file</tspan><tspan x="396" y="754.5">people, records,</tspan><tspan x="396" y="772.0">versions, log</tspan></text>
+<rect x="526" y="560" width="216" height="270" rx="2" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0d47a1" text-anchor="start"><tspan x="542" y="815.5">tools.example.com</tspan></text>
+<rect x="534" y="585" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="634" y="607.0">Process of this app</tspan><tspan x="634" y="624.5">allows each read and write</tspan><tspan x="634" y="642.0">by the rules, or refuses it</tspan></text>
+<rect x="534" y="715" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="634" y="737.0">Its database file</tspan><tspan x="634" y="754.5">people, records,</tspan><tspan x="634" y="772.0">versions, log</tspan></text>
+<rect x="764" y="560" width="216" height="270" rx="2" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0d47a1" text-anchor="start"><tspan x="780" y="815.5">expenses.example.com</tspan></text>
+<rect x="772" y="585" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="872" y="607.0">Process of this app</tspan><tspan x="872" y="624.5">allows each read and write</tspan><tspan x="872" y="642.0">by the rules, or refuses it</tspan></text>
+<rect x="772" y="715" width="200" height="70" rx="7" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="872" y="737.0">Its database file</tspan><tspan x="872" y="754.5">people, records,</tspan><tspan x="872" y="772.0">versions, log</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#0d47a1" text-anchor="start"><tspan x="446" y="525.4">by host name, and only inside</tspan><tspan x="446" y="540.4">the machine</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#0d47a1" text-anchor="start"><tspan x="806" y="309.4">HTTPS</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#a63a0b" text-anchor="start"><tspan x="1060" y="272.4">the app, the wishes, and what went wrong on made-up records (the</tspan><tspan x="1060" y="287.4">same from every app)</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#c62828" text-anchor="start"><tspan x="1060" y="331.4">never the records people have saved</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#a63a0b" text-anchor="start"><tspan x="54" y="863.4">Each app has its own people, records and rules, and runs as a system user of its own, so no app can read the data of another one.</tspan><tspan x="54" y="878.4">A change is a row in the app's database file: no file on the server changes, nothing is built and nothing restarts.</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="start"><tspan x="54" y="913.4">Each app needs about 75 MB of memory. The apps listen only inside the machine (127.0.0.1), so people can reach them only through the web server.</tspan></text>
+<rect x="1040" y="430" width="390" height="274" rx="2" fill="#ffffff" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="1056" y="451.3">Legend</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#000000" text-anchor="start"><tspan x="1134" y="488.4">What people do, steps 1 and 2</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#6a1b9a" text-anchor="start"><tspan x="1134" y="522.4">Records and versions</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#e8590c" text-anchor="start"><tspan x="1134" y="556.4">The only call out of the server</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#000000" text-anchor="start"><tspan x="1134" y="590.4">Anything else</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#424242" text-anchor="start"><tspan x="1134" y="624.4">Never sent</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#424242" text-anchor="start"><tspan x="1064" y="657.4">The web server passes each host name on to one app. The app</tspan><tspan x="1064" y="672.4">decides by its rules, whatever the code in the browser asks for.</tspan><tspan x="1064" y="687.4">Purple boxes are the AI and what it writes.</tspan></text>
+<polyline points="440,175 549.2,175" fill="none" stroke="#616161" stroke-width="2"/>
+<polygon points="560,175 549.2,180.8 549.2,169.2" fill="#616161"/>
+<polyline points="157.99997,496 157.99999635955055,574.2000000000006" fill="none" stroke="#616161" stroke-width="2"/>
+<polygon points="158,585 152.19999635955088,574.2000019550568 163.79999635955022,574.1999980449444" fill="#616161"/>
+<polyline points="395.99999,496 395.9999986516854,573.0000000000001" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="396,585 389.4999986516855,573.0000007303372 402.49999865168536,572.999999269663" fill="#1565c0"/>
+<polyline points="396,655 396,703" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="396,715 389.5,703 402.5,703" fill="#6a1b9a"/>
+<polyline points="634.00001,496 634.0000013483146,573.0000000000001" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="634,585 627.5000013483146,572.999999269663 640.5000013483146,573.0000007303372" fill="#1565c0"/>
+<polyline points="634,655 634,703" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="634,715 627.5,703 640.5,703" fill="#6a1b9a"/>
+<polyline points="872.0000299999999,496 872.0000040449438,573.0000000000007" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="872,585 865.5000040449441,572.9999978089894 878.5000040449435,573.000002191012" fill="#1565c0"/>
+<polyline points="872,655 872,703" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="872,715 865.5,703 878.5,703" fill="#6a1b9a"/>
+<polyline points="755,210 755.0004254545455,418.0000000000251" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="755.00045,430 748.5004254545591,418.0000132954797 761.5004254545319,417.9999867045706" fill="#1565c0"/>
+<polyline points="972,620 1010,620 1010,175 1058,175" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1070,175 1058,181.5 1058,168.5" fill="#e8590c"/>
+<polyline points="1060,484 1098,484" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="1110,484 1098,490.5 1098,477.5" fill="#1565c0"/>
+<polyline points="1060,518 1098,518" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="1110,518 1098,524.5 1098,511.5" fill="#6a1b9a"/>
+<polyline points="1060,552 1098,552" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1110,552 1098,558.5 1098,545.5" fill="#e8590c"/>
+<polyline points="1060,586 1099.2,586" fill="none" stroke="#616161" stroke-width="2"/>
+<polygon points="1110,586 1099.2,591.8 1099.2,580.2" fill="#616161"/>
+<ellipse cx="420" cy="528" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="420" y="532.5">2</tspan></text>
+<ellipse cx="420" cy="685" rx="14" ry="14" fill="#6a1b9a" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="420" y="689.5">3</tspan></text>
+<ellipse cx="658" cy="528" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="658" y="532.5">2</tspan></text>
+<ellipse cx="658" cy="685" rx="14" ry="14" fill="#6a1b9a" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="658" y="689.5">3</tspan></text>
+<ellipse cx="896" cy="528" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="896" y="532.5">2</tspan></text>
+<ellipse cx="896" cy="685" rx="14" ry="14" fill="#6a1b9a" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="896" y="689.5">3</tspan></text>
+<ellipse cx="779" cy="304" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="779" y="308.6">1</tspan></text>
+<ellipse cx="1034" cy="276" rx="14" ry="14" fill="#e8590c" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1034" y="280.6">4</tspan></text>
+<ellipse cx="1034" cy="326" rx="14" ry="14" fill="#c62828" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1034" y="330.6">×</tspan></text>
+<ellipse cx="1085" cy="620" rx="12" ry="12" fill="#c62828" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1085" y="623.9">×</tspan></text>
+</svg>

@@ -122,14 +122,16 @@ async function check(version) {
   } finally { testing = null; box.hidden = true; beat(); }
 }
 
-async function share(version) {
+// `back`: everyone had it before. Its rules hold again from now on, but what was saved in between may lack something it counts on. The owner may
+// still want it, because the version everyone has now can be worse.
+async function share(version, back) {
   if (testing) throw new Error('Another version is being tried out right now. Try again in a moment.');
   $('panel').close();
   sharing = true;
-  say('Trying it once more before everyone gets it.');
+  say(back ? 'Trying it with what has been saved since.' : 'Trying it once more before everyone gets it.');
   try {
     const { bad } = await check(version);
-    if (bad.length) throw new Error(`Not shared, because it did not pass: ${bad[0]}`);
+    if (bad.length && !(back && confirm(`This version does not work with everything that may have been saved since. ${bad[0]}\n\nGo back to it anyway?`))) throw new Error(`Not shared, because it did not pass: ${bad[0]}`);
     await call('share', { version });
     leave();
     notice = 'Everyone has this version now. You can go back under Manage.';
@@ -169,8 +171,8 @@ function news() {
   if (link) return say(`The app wants to open ${link}`, el('a', { className: 'key', href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
   if (trying) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
   if (!shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
-  if (shown.error) return say('Something went wrong in the app.', button('Ask for a fix', () => { suggest(`This went wrong in the app: ${shown.error}\nIt happened when I `); shown.error = null; }), button('OK', () => { shown.error = null; }));
   if (shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
+  if (shown.error) return say('Something went wrong in the app.', button('Ask for a fix', () => { suggest(`This went wrong in the app: ${shown.error}\nIt happened when I `); shown.error = null; }), button('OK', () => { shown.error = null; }));
   if (result) {
     const ok = button('OK', () => call('ok', { id: state.result.id })), again = button('Try again', () => call('again', { id: state.result.id }), true);
     if (result.state === 'done') return say(personal ? `${result.note} ${only}` : result.note, ok, ...own);
@@ -225,7 +227,7 @@ function panel() {
     attempt(async () => { const { link, user } = await call('invite', { name }); links[user] = `${location.origin}/#join=${link}`; }); } },
     el('input', { name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { textContent: 'Invite' }));
   const past = (h, i) => el('li', {}, el('div', { className: 'row' }, el('span', { textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}: ${h.requests.join(' / ') || (h.by ? 'went back to an earlier version' : 'the empty app')}` }),
-    i > 0 && button('Go back to this', () => call('share', { version: h.version }))));
+    i > 0 && button('Go back to this', () => share(h.version, true))));
   $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
     el('h2', { textContent: 'People' }), ...o.people.map(person), invite, el('h2', { textContent: 'What everyone has had' }), el('ol', { reversed: true }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
 }
