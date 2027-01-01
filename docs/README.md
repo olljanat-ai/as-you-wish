@@ -109,6 +109,19 @@ Three things follow from this:
 
 To update the framework, merge it into the repository of the app. Apps only change `app/` and `sources/`, so there is nothing to clash with.
 
+## Tests and releases
+
+GitHub runs the tests and starts the container for each pull request and each change of the framework on `main`. Commits that only touch `app/` run and deploy nothing.
+
+A tag makes a release, with an image that can be pulled and a list of what changed. This also works in the repository of an app, and the image then has the app in it:
+
+```sh
+git tag v1.2.0 && git push origin v1.2.0
+gh attestation verify oci://ghcr.io/<owner>/<repository>:v1.2.0 --owner <owner>   # was it built there?
+```
+
+Dependabot proposes updates of the packages and of the base image every week.
+
 ## The database
 
 - **Nothing is answered before it is saved.** The process works on a copy in memory and commits each change to PostgreSQL before anyone hears of it.
