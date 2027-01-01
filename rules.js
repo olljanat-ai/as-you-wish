@@ -2,6 +2,7 @@
 //   who, not   "everyone" | "role:<role>" | path to a person: "by" (who added it), "assignee", "project.members"
 //   when, to   {field: [values it may have before / after]}   null = empty, "me" = the person acting
 //   set        [fields that may change]; left out = all
+// `notify` says who gets a message: {who, not, on: "create" | "update", when, to, text} or {who, not, before: <date or time field>, days, when, text}
 // Nothing is allowed unless a rule allows it. One matching rule is enough.
 
 export class Refused extends Error {}
@@ -41,7 +42,7 @@ export function checkValue(def, name, v, find) {
   else if (!TYPES[f.type][0](v, f, find)) throw new Refused(`"${name}" must be ${TYPES[f.type][1](f)}.`);
 }
 
-const is = (who, me, rec, get) => {
+export const is = (who, me, rec, get) => {
   if (who === 'everyone') return true;
   if (who.startsWith('role:')) return me.roles.includes(who.slice(5));
   const path = who.split('.'), last = path.pop();
@@ -81,7 +82,7 @@ export function problems(model) {
   if (!shape(model.kinds, null, 'model.kinds')) return bad;
   for (const [kind, def] of Object.entries(model.kinds)) {
     if (!name(kind)) bad.push(`${kind}: is not a valid name`);
-    if (!shape(def, ['fields', ...Object.keys(OPS), 'unique', 'noOverlap'], kind) || !shape(def.fields, null, `${kind}.fields`)) continue;
+    if (!shape(def, ['fields', ...Object.keys(OPS), 'unique', 'noOverlap', 'notify'], kind) || !shape(def.fields, null, `${kind}.fields`)) continue;
     for (const [f, d] of Object.entries(def.fields)) {
       const at = `${kind}.${f}`;
       if (!name(f) || SYSTEM.includes(f)) bad.push(`${at}: is not a valid name`);
@@ -118,6 +119,21 @@ export function problems(model) {
     }
     if (!Array.isArray(def.unique ?? []) || !(def.unique ?? []).every(u => Array.isArray(u) && u.length && u.every(f => f === 'by' || own(def.fields, f))))
       bad.push(`${kind}.unique: must be a list of lists of fields`);
+    if (!Array.isArray(def.notify ?? [])) bad.push(`${kind}.notify: must be a list`);
+    else for (const [i, n] of (def.notify ?? []).entries()) {
+      const at = `${kind}.notify[${i}]`;
+      if (!shape(n, ['who', 'not', 'when', 'text', ...(n?.before === undefined ? ['on', 'to'] : ['before', 'days'])], at)) continue;
+      for (const k of ['who', 'not']) if ((k === 'who' || n.not !== undefined) && !who(n[k], kind)) bad.push(`${at}.${k}: must be "everyone", "role:<role>", or a path that ends in a person field or "by"`);
+      for (const k of ['when', 'to']) if (n[k] !== undefined && shape(n[k], Object.keys(def.fields), `${at}.${k}`))
+        for (const [f, vs] of Object.entries(n[k])) if (own(def.fields, f) && !(Array.isArray(vs) && vs.length && vs.every(v => v !== 'me' && constant(def.fields[f], v)))) bad.push(`${at}.${k}.${f}: must be a list of values this field can have`);
+      if (typeof n.text !== 'string' || !/^[^\r\n]{3,120}$/.test(n.text)) bad.push(`${at}.text: must be one sentence of up to 120 characters`);
+      if (n.before !== undefined) {
+        if (!['date', 'time'].includes(own(def.fields, n.before)?.type)) bad.push(`${at}.before: must name a date or time field`);
+        if (!Number.isInteger(n.days) || Math.abs(n.days) > 365) bad.push(`${at}.days: must be a whole number of days`);
+      } else if (!['create', 'update'].includes(n.on)) bad.push(`${at}: needs "on": "create" or "update", or "before": a field`);
+      else if (n.on === 'update' && !Object.keys(n.to ?? {}).length) bad.push(`${at}.to: must say which values the record gets`);
+      else if (n.on === 'create' && n.when) bad.push(`${at}.when: a new record has no values before, use "to"`);
+    }
     if (!Array.isArray(def.noOverlap ?? [])) bad.push(`${kind}.noOverlap: must be a list`);
     else for (const [i, o] of (def.noOverlap ?? []).entries()) {
       const at = `${kind}.noOverlap[${i}]`, type = k => own(def.fields, o[k])?.type;
@@ -130,6 +146,15 @@ export function problems(model) {
   }
   return bad;
 }
+
+// Which of these messages a change sets off. `old` is nothing for a new record.
+export const news = (def, old, next) => (def.notify ?? []).filter(n => n.before === undefined && n.on === (old ? 'update' : 'create') && holds(n.when, old, {}, def) && holds(n.to, next, {}, def) && !(old && holds(n.to, old, {}, def)));
+// Which reminders are due now, as [message, what makes it happen only once]. One that is more than a day late is not sent any more: sharing a version must not send hundreds.
+export const due = (def, r, now) => (def.notify ?? []).filter(n => n.before !== undefined && r[n.before] && holds(n.when, r, {}, def)).flatMap(n => {
+  const at = def.fields[n.before].type === 'date' ? new Date(`${r[n.before]}T08:00:00`) : new Date(r[n.before]);
+  at.setDate(at.getDate() - n.days);
+  return now >= at && now - at < 864e5 ? [[n, `${r.id} ${n.before} ${n.days} ${r[n.before]} ${n.text}`]] : [];
+});
 
 // The model as sentences. This is what an owner approves, so it is made from the rules, never from what the AI says about them.
 export function facts(model) {
@@ -145,6 +170,9 @@ export function facts(model) {
         ...cond(r.when, 'when', ' is'), ...(op === 'create' ? cond(r.to, 'with', '') : cond(r.to, 'setting', ' to')), ...(r.not ? [`but not ${people(r.not)}`] : []),
       ].join(', ') + '.')),
       ...(def.unique ?? []).map(u => `${words(kind)}: no two can have the same ${list(u.map(f => (f === 'by' ? 'person who added it' : words(f))), 'and')}.`),
+      ...(def.notify ?? []).map(n => `${words(kind)}: ${people(n.who)}${n.not ? `, but not ${people(n.not)},` : ''} gets the message “${n.text}” ${n.before === undefined
+        ? [`when one is ${n.on === 'create' ? 'added' : 'changed'}`, ...cond(n.when, 'when', ' is'), ...(n.on === 'create' ? cond(n.to, 'with', '') : cond(n.to, 'setting', ' to'))].join(', ')
+        : [`${n.days ? `${Math.abs(n.days)} ${Math.abs(n.days) === 1 ? 'day' : 'days'} ${n.days > 0 ? 'before' : 'after'}` : 'on the day of'} ${words(n.before)}`, ...cond(n.when, 'when', ' is')].join(', ')}.`),
       ...(def.noOverlap ?? []).map(o => `${words(kind)}: no two${o.same?.length ? ` with the same ${list(o.same.map(f => (f === 'by' ? 'person who added it' : words(f))), 'and')}` : ''} can overlap between ${words(o.from)} and ${words(o.to)}${cond(o.when, ', when', ' is').join('')}.`),
     ];
   });

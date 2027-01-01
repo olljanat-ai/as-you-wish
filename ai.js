@@ -97,6 +97,8 @@ export function review(app, base, mine, theirs, sources = {}) {
     else if (!steps.every(s => s[0] !== 'as' || ['member', 'other', 'owner', ...app.model.roles].includes(s[1]))) bad.push(`check "${name}": "as" names someone who does not exist`);
     else if (!steps.some(s => s[0] === 'see')) bad.push(`check "${name}": needs at least one "see"`);
   }
-  if (same(app.checks, base.checks) && !(app.js === base.js && same(app.model, base.model))) bad.push('checks: add or change a check that proves this request works');
+  // Messages cannot be checked in a browser, so a wish for only those needs no check.
+  const shown = m => ({ ...m, kinds: Object.fromEntries(Object.entries(m.kinds).map(([k, { notify, ...def }]) => [k, def])) });
+  if (same(app.checks, base.checks) && !(app.js === base.js && same(shown(app.model), shown(base.model)))) bad.push('checks: add or change a check that proves this request works');
   return bad;
 }

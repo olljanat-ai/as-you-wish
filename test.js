@@ -6,6 +6,7 @@ import { createSocket } from 'node:dgram';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
+import { createServer as createTcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -16,7 +17,7 @@ import { EMPTY, PROMPT, apply, review } from './ai.js';
 import { colours, contrast, readable, token } from './brand.js';
 import { styles } from './tailwind.js';
 import { readApp } from './git.js';
-import { checkValue, facts, problems, samples } from './rules.js';
+import { checkValue, due, facts, news as messages, problems, samples } from './rules.js';
 import { access, open } from './store.js';
 
 const EXAMPLE = PROMPT.slice(PROMPT.lastIndexOf('<note>')); // the app the AI is shown as an example is the one tested here
@@ -205,6 +206,24 @@ describe('rules', () => {
     }
     assert.equal(readable('#4338ca', false)[0], '#4338ca', 'one that is fine stays as it is');
     for (const bad of ['red', '#fff', '#12345g', '}body{display:none', null]) assert.equal(colours(bad), '');
+  });
+
+  test('say who gets which message, and when', () => {
+    const fields = { title: { type: 'text' }, state: { type: 'choice', of: ['open', 'done'] }, due: { type: 'date' }, who: { type: 'person' } };
+    const model = notify => ({ name: 'Tasks', lang: 'en', roles: ['boss'], kinds: { task: { fields, read: [{ who: 'everyone' }], notify } } });
+    const good = [{ who: 'role:boss', on: 'create', to: { state: ['open'] }, text: 'A new task' }, { who: 'who', not: 'by', on: 'update', when: { state: ['open'] }, to: { state: ['done'] }, text: 'It is done' }, { who: 'who', before: 'due', days: 1, when: { state: ['open', null] }, text: 'Due tomorrow' }];
+    assert.deepEqual(problems(model(good)), []);
+    assert.deepEqual(facts(model(good)).slice(2), ['task: anyone with the role boss gets the message “A new task” when one is added, with state “open”.',
+      'task: whoever is in “who”, but not the person who added it, gets the message “It is done” when one is changed, when state is “open”, setting state to “done”.', 'task: whoever is in “who” gets the message “Due tomorrow” 1 day before due, when state is “open” or empty.']);
+    for (const bad of [{}, null, { who: 'x', on: 'create', text: 'Hello' }, { who: 'who', on: 'delete', text: 'Hello' }, { who: 'who', on: 'update', text: 'Hello' }, { who: 'who', on: 'create', text: 'a\nBcc: x' }, { who: 'who', on: 'create', text: 'x'.repeat(121) },
+      { who: 'who', on: 'create', when: { state: ['open'] }, text: 'Hello' }, { who: 'who', before: 'title', days: 1, text: 'Hello' }, { who: 'who', before: 'due', days: 0.5, text: 'Hello' }, { who: 'who', before: 'due', days: 1, on: 'create', text: 'Hello' }, { who: 'who', on: 'create', to: { state: ['x'] }, text: 'Hello' }])
+      assert.ok(problems(model([bad])).length, JSON.stringify(bad));
+    const told = { ...EXPENSES, model: withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, notify: [{ who: 'by', on: 'create', text: 'Hello' }] } }) };
+    assert.deepEqual(review(told, EXPENSES, [], []), [], 'which needs no check in the browser');
+    const def = model(good).kinds.task, texts = (old, next) => messages(def, old, next).map(n => n.text);
+    assert.deepEqual([texts(null, { state: 'open' }), texts(null, { state: 'done' }), texts({ state: 'open' }, { state: 'done' }), texts({ state: 'done' }, { state: 'done' }), texts({ state: 'open' }, { state: 'open' })], [['A new task'], [], ['It is done'], [], []]);
+    const at = s => due(def, { id: 'a', state: 'open', due: '2027-03-10' }, new Date(s)).length;
+    assert.deepEqual(['2027-03-09T07:59:00', '2027-03-09T08:00:00', '2027-03-10T07:59:00', '2027-03-10T08:01:00'].map(at), [0, 1, 1, 0]);
   });
 
   test('make up records of every shape people could have saved', () => {
@@ -700,6 +719,52 @@ describe('the container', { concurrency: 4 }, () => {
     w.server.kill('SIGUSR2');
     const link = await until(() => w.log.slice(from).match(/#join=(\S+)/)?.[1], 'a link');
     assert.ok((await (await w.signIn(link)).call('state')).owner);
+  });
+
+  test('sends messages by email to those who may see the record, once an owner has approved them', async t => {
+    const got = [], box = createTcp(c => { let data = false, to, text = ''; c.on('error', () => {}).write('220 x\r\n'); let rest = '';
+      c.on('data', d => { rest += d; for (let i; (i = rest.indexOf('\r\n')) >= 0;) { const l = rest.slice(0, i); rest = rest.slice(i + 2);
+        if (data) { if (l === '.') { data = false; got.push({ to, text }); text = ''; c.write('250 ok\r\n'); } else text += l + '\n'; }
+        else if (/^RCPT/.test(l)) { to = l.match(/<(.+)>/)[1]; c.write(to.startsWith('bad') ? '550 no\r\n' : '250 ok\r\n'); } else if (l === 'DATA') { data = true; c.write('354 go\r\n'); } else if (l === 'QUIT') c.end('221 bye\r\n'); else c.write('250 ok\r\n'); } }); });
+    t.after(() => box.close());
+    const notify = [{ who: 'role:manager', on: 'create', text: 'A new expense waits' }, { who: 'by', on: 'update', to: { status: ['approved'] }, text: 'Yours was approved' }, { who: 'everyone', on: 'create', text: 'Someone spent money' }, { who: 'by', before: 'when', days: 0, text: 'It is time' }];
+    const { expense } = EXPENSES.model.kinds, kinds = { expense: { ...expense, fields: { ...expense.fields, when: { type: 'time' } }, notify } };
+    const w = await world(t, ({ request }) => (request === 'expenses' ? EXAMPLE : answer({ model: withKinds(EXPENSES.model, kinds) })), { SMTP_URL: `smtp://127.0.0.1:${await listen(box)}`, MAIL_FROM: 'app@example.com', APP_URL: 'https://app.example', MAIL_WAIT: '0.3' });
+    const people = {}; for (const name of ['Anna', 'Bob', 'Mia', 'Max']) { people[name] = await w.person(name); await people[name].call('mail', { address: `${name.toLowerCase()}@example.com` }); }
+    const { Anna: anna, Bob: bob, Mia: mia, Max: max } = people, mails = () => got.splice(0).map(m => `${m.to}: ${m.text.match(/^Subject: (.*)$/m)[1]}`).sort(), quiet = () => sleep(900);
+    for (const bad of ['x', 'a@b, c@d', 'a@b\r\nBcc: c@d', `${'x'.repeat(200)}@a`]) await assert.rejects(anna.call('mail', { address: bad }), /not an email/);
+    await w.owner.ask('expenses'); await w.share();
+    for (const p of [mia, max]) await w.owner.call('roles', { user: p.id, roles: ['manager'] });
+    await max.call('mail', { on: false });
+    await anna.ask('tell people');
+    assert.ok((await w.owner.call('state')).owner.waiting[0].added.includes('expense: anyone with the role manager gets the message “A new expense waits” when one is added.'), 'the owner reads it first');
+    const { id: copy } = await anna.call('copy', { version: (await anna.call('state')).version, filled: true });
+    await anna.save('expense', { title: 'Not yet', amount: 1, status: 'sent' }).catch(() => {});
+    await anna.save('expense', { title: 'On a copy', amount: 1, status: 'sent' }, { id: copy, as: 'member' });
+    await quiet();
+    assert.deepEqual(got, [], 'not before it is shared, and never from a copy');
+
+    await w.share(anna);
+    const one = await anna.save('expense', { title: 'Secret trip', amount: 1, status: 'sent' });
+    await anna.save('expense', { title: 'Secret trip 2', amount: 1, status: 'sent' });
+    await until(() => got.length, 'an email'); await quiet();
+    assert.ok(got.every(m => !/Secret|Anna|Mia/.test(m.text) && m.text.includes('https://app.example')), 'no contents, only a link');
+    assert.deepEqual(mails(), ['mia@example.com: Expenses: 2 messages'], 'one email for all; Bob may not see it, Max has turned it off, Anna did it herself');
+    await mia.save('expense', { id: one.id, rev: one.rev, status: 'approved' });
+    await until(() => got.length, 'an email'); await quiet();
+    assert.deepEqual(mails(), ['anna@example.com: Expenses: Yours was approved']);
+
+    await bob.save('expense', { title: 'Later', amount: 1, status: 'sent', when: new Date(Date.now() - 1000).toISOString() });
+    await bob.save('expense', { title: 'Too late', amount: 1, status: 'sent', when: new Date(Date.now() - 2 * 864e5).toISOString() });
+    await until(() => got.some(m => m.to.startsWith('bob')), 'a reminder'); await quiet();
+    assert.deepEqual(mails().filter(m => m.startsWith('bob')), ['bob@example.com: Expenses: It is time']);
+    await w.stop(); await w.start(); await quiet();
+    assert.deepEqual(mails(), [], 'nothing twice, not even after a restart');
+
+    await mia.call('mail', { address: 'bad@example.com' });
+    await anna.save('expense', { title: 'x', amount: 1, status: 'sent' });
+    await until(async () => (await w.owner.call('state')).owner.mail.error, 'owners see what is wrong');
+    await until(async () => !(await w.sql('SELECT * FROM app_outbox')).length, 'an address that does not exist is not tried for ever');
   });
 
   test('signs people in with their company account', async t => {

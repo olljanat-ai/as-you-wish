@@ -8,7 +8,8 @@ import { colours, image } from './brand.js';
 import { mirror } from './db.js';
 import { readApp, repository } from './git.js';
 import { mayRead, metrics } from './health.js';
-import { Refused, facts, own, same, samples } from './rules.js';
+import { mail, send as post } from './mail.js';
+import { Refused, due, facts, news as messages, own, same, samples } from './rules.js';
 import { connect, mismatch, read, readTest } from './sources.js';
 import { begin, finish, sso } from './sso.js';
 import { access, open } from './store.js';
@@ -18,7 +19,10 @@ const FILES_OF_APP = process.env.APP_DIR ?? import.meta.dirname; // where app/ a
 const sources = await connect(join(FILES_OF_APP, 'sources'));
 const db = open();
 db.exec(`
-  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT, own INTEGER);
+  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT, own INTEGER, email TEXT, quiet INTEGER);
+  CREATE TABLE IF NOT EXISTS outbox(user TEXT NOT NULL, line TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS reminded(what TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS reminded_what ON reminded(what);
   CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
     note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT, own INTEGER, shown TEXT);
@@ -274,6 +278,36 @@ function listen(req, res, me) {
   res.on('close', () => pages.delete(page));
 }
 
+// ---- Messages. Only the version everyone has sends any, so an owner has approved each of them. Trying something on a copy never does.
+
+const WAIT = Number(process.env.MAIL_WAIT ?? 60) * 1000; // so that ten changes become one email
+function notify(kind, id, n, but) {
+  if (!mail) return;
+  for (const p of people()) if (!p.gone && p.email && !p.quiet && p.id !== but && access({ db, me: p, people: people(), models: lawOf(live()) }).hears(kind, id, n)) run('INSERT INTO outbox VALUES(?,?,?)', p.id, n.text, Date.now());
+}
+function remind() {
+  const now = new Date();
+  run('DELETE FROM reminded WHERE at<?', now - 3 * DAY); // none is due for longer than a day
+  for (const [kind, def] of Object.entries(lawOf(live())[0].kinds)) if (def.notify?.some(n => n.before !== undefined))
+    for (const r of all('SELECT id, by, data FROM record WHERE kind=?', kind)) for (const [n, what] of due(def, { ...JSON.parse(r.data), id: r.id, by: r.by }, now))
+      if (!one('SELECT 1 FROM reminded WHERE what=?', what)) { run('INSERT INTO reminded VALUES(?,?)', what, Number(now)); notify(kind, r.id, n); }
+}
+let posting;
+async function deliver() {
+  if (posting) return;
+  posting = true;
+  try {
+    remind();
+    for (const { user: id, last } of all('SELECT user, max(rowid) last FROM outbox GROUP BY user HAVING min(at)<?', Date.now() - WAIT)) {
+      const u = user(id), lines = [...new Set(all('SELECT line FROM outbox WHERE user=? AND rowid<=? ORDER BY rowid', id, last).map(l => l.line))];
+      if (!u || u.gone || u.quiet || !u.email || await post(u.email, brand().name || lawOf(live())[0].name, lines)) run('DELETE FROM outbox WHERE user=? AND rowid<=?', id, last);
+      // shortcut: what cannot be sent for two days is dropped; keep it longer when a mail server is ever away for that long
+      else run('DELETE FROM outbox WHERE user=? AND at<?', id, Date.now() - 2 * DAY);
+      await flush();
+    }
+  } catch (e) { console.error(e); } finally { posting = false; }
+}
+
 const api = {
   state(me) {
     advance(me);
@@ -281,6 +315,7 @@ const api = {
     const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined', 'source') AND NOT seen`);
     return {
       me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: brand().name || lawOf(mine)[0].name, brand: brand().v ?? 0, logo: !!brand().logo, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
+      mail: mail && { address: me.email, on: !me.quiet, fixed: !!sso },
       own: me.own && { on: me.own === 2, here: here(me.id) }, broke: me.own === 2 ? null : broke(me), queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
@@ -291,7 +326,7 @@ const api = {
         readers: all('SELECT id, name, may, at, used FROM reader ORDER BY at').map(r => ({ ...r, may: JSON.parse(r.may) })), kinds: Object.fromEntries(Object.entries(lawOf(now)[0].kinds).map(([k, d]) => [k, [...Object.keys(d.fields), 'by', 'at']])),
         people: people().filter(p => !p.gone).map(({ id, name, roles, own }) => ({ id, name, roles, own: !!own })),
         removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
-        groups: sso ? setting('groups') ?? {} : undefined, look: { name: brand().name ?? '', color: brand().color ?? null }, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
+        groups: sso ? setting('groups') ?? {} : undefined, mail: mail && { error: mail.error }, messages: Object.values(lawOf(now)[0].kinds).some(d => d.notify?.length), look: { name: brand().name ?? '', color: brand().color ?? null }, git: git.status, limits: setting('limits') ?? {}, spent: { month: month(), all: spent(), people: people().map(p => ({ name: p.name, cost: spent(p.id) })).filter(p => p.cost) },
         sources: Object.values(sources).map(({ name, about, at, error, rows, test, testError }) => ({ name, about, at, error, rows, test: test.length, testError })),
         wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
@@ -304,7 +339,15 @@ const api = {
   },
 
   list: (me, { kind, on }) => ({ rows: reach(me, on).list(kind), people: named(on ? copies.get(on.id).people : people()), tick }),
-  save: (me, { kind, record, on }) => { const saved = reach(me, on).save(kind, record); if (!on) { tick++; tell('tick'); } return saved; },
+  save(me, { kind, record, on }) {
+    const load = id => { const r = one('SELECT * FROM record WHERE id=?', String(id ?? '')); return r && { ...JSON.parse(r.data), id: r.id, by: r.by }; }, old = on ? null : load(record?.id);
+    const saved = reach(me, on).save(kind, record);
+    if (on) return saved;
+    tick++; tell('tick');
+    const def = own(lawOf(live())[0].kinds, kind);
+    if (def) for (const n of messages(def, old, load(saved.id))) notify(kind, saved.id, n, me.id);
+    return saved;
+  },
   remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) { tick++; tell('tick'); } },
 
   // Answers with what is `stored` instead, if the wish would show any of that to the AI and the person has not said that they are `sure`.
@@ -359,6 +402,14 @@ const api = {
     run('UPDATE user SET own=? WHERE id=?', on ? 2 : 1, me.id);
     if (!on) restart(me.id, `'building'`);
     return on && { key: token(me.id, 3, sso ? COMPANY : SESSION) };
+  },
+  mail(me, { address, on }) {
+    if (address !== undefined) {
+      if (sso) throw new Refused('The address comes from your company account.');
+      if (address && !(String(address).length < 200 && /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(address))) throw new Refused('This is not an email address.');
+      run('UPDATE user SET email=? WHERE id=?', address || null, me.id);
+    }
+    if (on !== undefined) run('UPDATE user SET quiet=? WHERE id=?', on ? null : 1, me.id);
   },
   leave: me => { run('DELETE FROM session WHERE user=?', me.id); },
 
@@ -428,7 +479,7 @@ const owners = {
   dismiss(me, { user: id }) {
     const u = someone(id);
     if (u.id === me.id) throw new Refused('You cannot remove yourself. Ask another owner.');
-    run('UPDATE user SET gone=1, roles=?, version=NULL, own=NULL WHERE id=?', '[]', u.id);
+    run('UPDATE user SET gone=1, roles=?, version=NULL, own=NULL, email=NULL WHERE id=?', '[]', u.id);
     run('DELETE FROM session WHERE user=?', u.id);
     restart(u.id, `'building', 'checking'`);
   },
@@ -533,6 +584,7 @@ async function company(req, res, path) {
     const who = await finish(origin, req.url.slice(path.length), crumb(req, name)), known = person(one('SELECT * FROM user WHERE sub=?', who.sub));
     if (known?.gone) throw new Refused('An owner has removed you from this app.');
     const id = known?.id ?? addUser(who.name, [], who.sub);
+    run('UPDATE user SET email=? WHERE id=?', who.email, id);
     const before = user(id).roles, after = withGroups(user(id), who.groups, who.owner);
     if (!same(before, after)) {
       run('UPDATE user SET roles=? WHERE id=?', JSON.stringify(after), id);
@@ -576,6 +628,7 @@ const health = () => metrics([
   ['ai_calls_total', 'counter', 'Calls to the AI since the start. Failed ones got no answer.', [[{ result: 'ok' }, calls.ok], [{ result: 'failed' }, calls.failed]]],
   ['ai_answer_time_seconds', 'gauge', 'When the AI last answered.', seconds(calls.last)],
   ['ai_cost_dollars', 'gauge', 'What wishes have cost this month, estimated.', spent() / 1e6],
+  ['mail_failing', 'gauge', '1 if the last email could not be sent.', mail && (mail.error ? 1 : 0)],
   ['wishes', 'gauge', 'Wishes by what happens to them now.', ['queued', 'building', 'checking', 'source'].map(state => [{ state }, one('SELECT count(*) n FROM version WHERE state=?', state).n])],
   ['records', 'gauge', 'Records kept.', one('SELECT count(*) n FROM record').n],
   ['open_pages', 'gauge', 'Pages people have open now.', pages.size],
@@ -668,6 +721,7 @@ for (const { model } of all(`SELECT DISTINCT app->'$.model' model FROM version W
 Object.values(sources).forEach(refresh);
 for (const v of all(`SELECT id FROM version WHERE state='building'`)) build(v.id);
 git.sync();
+if (mail) setInterval(deliver, Math.min(30000, Math.max(50, WAIT))).unref();
 
 server.listen(port, process.env.HOST ?? '127.0.0.1', async () => {
   console.log(`Running at http://localhost:${server.address().port}`);

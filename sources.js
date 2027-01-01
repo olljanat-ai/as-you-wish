@@ -22,6 +22,7 @@ export async function connect(dir) {
 // A kind that comes from a source must look exactly like it, and the app only reads it.
 export const mismatch = (model, sources) => Object.entries(model.kinds).filter(([kind]) => own(sources, kind)).flatMap(([kind, def]) => [
   ...Object.entries(def.fields).filter(([f, d]) => { const s = own(sources[kind].fields, f); return !s || ![...Object.keys(s), ...Object.keys(d)].every(k => same(s[k], d[k])); }).map(([f]) => `model: ${kind}.${f} must be exactly as in <sources>`),
+  ...(def.notify ?? []).filter(n => n?.before === undefined).map(() => `model: ${kind} comes from another system, so it can only have reminders ("before")`),
   ...['create', 'update', 'delete'].filter(op => def[op]?.length).map(op => `model: ${kind} comes from another system, so it cannot have ${op} rules`),
 ]);
 

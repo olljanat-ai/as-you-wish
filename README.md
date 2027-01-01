@@ -117,7 +117,7 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 
 ## What it cannot do yet
 
-- No email, file uploads, payments, scheduled jobs or writing to other systems, and nothing computed in secret: what the script works out, the person's browser works out.
+- No file uploads, payments, scheduled jobs other than reminders by email, or writing to other systems, and nothing computed in secret: what the script works out, the person's browser works out.
 - Without company sign-in, people get in with one-time links. There is no password or passkey.
 - It runs whole apps. It is not a library for an app you already have: no other site can show it inside its own page. Other systems can read what an owner opens to them, but not write.
 - Each app is one process that keeps a copy of its data in memory. Lists are read whole, so it suits up to some ten thousand records of a kind.

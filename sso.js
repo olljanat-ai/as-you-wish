@@ -34,6 +34,6 @@ export async function finish(origin, query, keep) {
   const c = got.claims(), groups = [c[groupsIn] ?? []].flat().map(String), email = String(c.email ?? '').toLowerCase();
   // Entra ID sends a link instead of the groups when someone is in very many. Without them there is no proof, so those roles are gone.
   if (c._claim_names?.[groupsIn]) console.error(`Sign-in: the provider left out the groups of someone who is in too many. Let it send only the groups this app uses.`);
-  return { groups, sub: `${c.iss} ${c.sub}`, name: String(c.name || c.preferred_username || c.email || 'Someone').slice(0, 60),
+  return { groups, email: c.email_verified !== false && /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(email) ? email : null, sub: `${c.iss} ${c.sub}`, name: String(c.name || c.preferred_username || c.email || 'Someone').slice(0, 60),
     owner: c.email_verified !== false && bosses.includes(email) };
 }

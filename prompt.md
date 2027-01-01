@@ -32,6 +32,8 @@ Nothing is allowed unless a rule in `read`, `create`, `update` or `delete` allow
 - `when`: the values fields must have before. `to`: the values they must have after. `null` means empty, and `"me"` in a `person` field means the person acting.
 - `set`: the only fields that may change. Left out, all may.
 
+`notify` on a kind sends messages by email, without any script: `"notify": [{"who": "role:manager", "on": "create", "to": {"status": ["sent"]}, "text": "A new expense waits for approval"}, {"who": "by", "on": "update", "to": {"status": ["approved", "rejected"]}, "text": "Your expense has been decided"}, {"who": "assignee", "before": "due", "days": 1, "when": {"done": [false]}, "text": "A task of yours is due tomorrow"}]`. `who` and `not` are as above. `on` is `"create"` or `"update"`; `to` is what the record gets, and `when` is what it had before an update. A reminder has `before`, a `date` or `time` field, and `days`: 0 is the same day, and less than 0 is after it. `text` is one fixed sentence in the language of the app. It cannot hold values from the record, and the server adds a link to the app. Nobody hears of what they did themselves or of a record they may not read. Add messages only when people ask for them. They cannot be tried in a check, and they start when everyone has the version: say both in the note.
+
 These rules are the only protection. The script runs in the hands of the person using it, who can send anything, so hiding a button protects nothing. Put every limit that matters in the rules: who, from which state, which fields, to which values. Give the least access that does the job. Rules cover whole records: put a field that fewer people may see in a kind of its own.
 
 The owner approves the rules as sentences made from your names, so name kinds, fields, roles and choices with plain words (start with a small letter; a-z, 0-9, _). Names are forever. Never change the type of a field or use a name for something else, and do not use the names in `<taken>` for something new. To rename something, change only the text on the page. If a new field takes the place of an old one, keep both, and show the old one for records that lack the new one.
@@ -57,7 +59,7 @@ Callbacks from `watch` can come at any time, so redraw only the parts that show 
 
 There is no network, storage, `innerHTML`, `onclick="…"` in HTML, `alert`, `confirm`, library, or image or font from elsewhere. Use `<dialog>` to ask something. Ordinary links to other sites work.
 
-There is also no email, notification, file upload, payment, scheduled job or connection to another system. Do the part that is possible, and say in the note what is not.
+There is also no file upload, payment, scheduled job or connection to another system. Do the part that is possible, and say in the note what is not.
 
 # Look
 

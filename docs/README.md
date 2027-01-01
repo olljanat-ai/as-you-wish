@@ -44,6 +44,8 @@ The app sends its security headers itself, so the proxy should neither remove th
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
 | `OIDC_GROUPS`, `OIDC_SCOPE` | The claim that holds the groups (`groups`), and what to ask the provider for (`openid profile email`). Some, such as Okta, need `groups` added there. |
 | `GIT_REMOTE`, `GIT_BRANCH`, `GIT_TOKEN`, `GIT_USER` | Where the app is written to, see below |
+| `SMTP_URL`, `MAIL_FROM`, `APP_URL` | For messages by email: the mail server, such as `smtps://user:password@mail.example.com`, who they come from, and the address of the app for the link in them. Without these, nothing is sent and owners see why. |
+| `MAIL_WAIT`, `TZ` | How many seconds to collect messages for one email (60), and the time zone for reminders, such as `Europe/Helsinki`. They go out at 8 in the morning. |
 | `METRICS_KEY`, `LOG` | For monitoring, see below |
 | `PORT`, `HOST` | Where it listens. In the image: `3000`, `0.0.0.0` |
 
@@ -61,6 +63,15 @@ Works with any OpenID Connect provider, such as Entra ID, Okta, Google or Keyclo
 - **A sign-in ends after 12 hours.** Whoever leaves the company is out by then. An owner can remove someone at once.
 - **Only use a provider where people cannot choose their own email address**, because that is what makes someone an owner. An address the provider marks as not verified does not count.
 - **If sign-in is broken**, `docker kill -s USR2 club` prints a link for an owner in the log. It works once, within an hour.
+
+## Messages by email
+
+Anyone can wish for them, for example “Tell managers about new expenses” or “Remind people a day before their task is due”.
+
+- **An owner approves each message as a sentence** before it is sent for the first time, just like access: “expense: anyone with the role manager gets the message “A new expense waits” when one is added”.
+- **An email holds only such sentences and a link**, never what a record holds. It goes only to people who may see the record at that moment, and not to whoever made the change.
+- **The address comes from the company account.** Without company sign-in, people write their own under their name. Everyone can turn messages off.
+- **The connection to the mail server must be encrypted**, except to one on the same machine. What cannot be sent is tried again for two days.
 
 ## Name, colour and logo
 

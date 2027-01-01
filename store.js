@@ -1,7 +1,7 @@
 // The data, and the only three ways to touch it. Whatever code is calling, the rules decide here.
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { Refused, SYSTEM, allows, checkValue, overlap, own, same } from './rules.js';
+import { Refused, SYSTEM, allows, checkValue, is, overlap, own, same } from './rules.js';
 
 export function open(records) {
   const db = new DatabaseSync(':memory:');
@@ -48,6 +48,12 @@ export function access({ db, models, me, people }) {
   };
 
   return {
+    // Whether a message about this record is for this person: they are meant by it, and may see the record right now.
+    hears(kind, id, n) {
+      seen.clear();
+      return !!own(models[0].kinds, kind) && find.record(kind, id) && is(n.who, me, get(id), get) && !(n.not && is(n.not, me, get(id), get));
+    },
+
     // shortcut: reads every record of the kind; turn the rules into SQL conditions when a kind passes some 10,000 records
     list(kind) {
       seen.clear();
