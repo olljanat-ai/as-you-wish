@@ -232,7 +232,7 @@ const text = (s, max) => { s = typeof s === 'string' ? s.trim() : ''; if (!s || 
 const plain = s => ` ${s.match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''} `;
 const storedIn = (wish, me) => {
   const data = reach(me), { kinds } = lawOf(me.version ?? live())[0], all = plain(wish);
-  const texts = Object.entries(kinds).flatMap(([kind, { fields }]) => data.list(kind).flatMap(r => Object.keys(fields).filter(f => fields[f].type === 'text').map(f => r[f] ?? '')));
+  const texts = Object.keys(kinds).flatMap(kind => data.texts(kind));
   return [...new Set([...people().map(p => p.name), ...texts])].filter(v => v !== 'Owner' && plain(v).length > 4 && all.includes(plain(v)));
 };
 const someone = id => { const u = user(String(id)); if (!u || u.gone) throw new Refused('There is no such person.'); return u; };
@@ -250,6 +250,12 @@ const draftOf = v => `${v.started}.${v.tries}`; // the same row holds a new draf
 const pages = new Set(), news = { tick: false, all: false, users: new Set() };
 let telling;
 // `who`: 'tick', 'all', or the person whose wishes moved on. Owners see everybody's wishes.
+// Every change makes all open pages read again. With very many records that is work, so the more of it there was, the longer the next change waits to be told: reading for others takes a quarter of the time at most.
+let listing = 0, told = 0, later;
+function changed() {
+  tick++;
+  later ??= setTimeout(() => { later = null; told = Date.now(); listing = 0; tell('tick'); }, Math.max(0, told + Math.min(4 * listing, MINUTE) - Date.now()));
+}
 function tell(who) {
   if (who === 'tick') news.tick = true; else if (who === 'all') news.all = true; else news.users.add(who);
   telling ??= setTimeout(async () => {
@@ -285,11 +291,12 @@ function notify(kind, id, n, but) {
   if (!mail) return;
   for (const p of people()) if (!p.gone && p.email && !p.quiet && p.id !== but && access({ db, me: p, people: people(), models: lawOf(live()) }).hears(kind, id, n)) run('INSERT INTO outbox VALUES(?,?,?)', p.id, n.text, Date.now());
 }
+const day = (now, days) => new Date(Number(now) + days * DAY).toISOString().slice(0, 10); // roughly, `due` knows exactly
 function remind() {
   const now = new Date();
   run('DELETE FROM reminded WHERE at<?', now - 3 * DAY); // none is due for longer than a day
   for (const [kind, def] of Object.entries(lawOf(live())[0].kinds)) if (def.notify?.some(n => n.before !== undefined))
-    for (const r of all('SELECT id, by, data FROM record WHERE kind=?', kind)) for (const [n, what] of due(def, { ...JSON.parse(r.data), id: r.id, by: r.by }, now))
+    for (const r of all(`SELECT id, by, data FROM record WHERE kind=? AND (${def.notify.filter(n => n.before !== undefined).map(n => `data->>'$.${n.before}' BETWEEN '${day(now, n.days - 3)}' AND '${day(now, n.days + 3)}'`).join(' OR ')})`, kind)) for (const [n, what] of due(def, { ...JSON.parse(r.data), id: r.id, by: r.by }, now))
       if (!one('SELECT 1 FROM reminded WHERE what=?', what)) { run('INSERT INTO reminded VALUES(?,?)', what, Number(now)); notify(kind, r.id, n); }
 }
 let posting;
@@ -338,17 +345,21 @@ const api = {
     };
   },
 
-  list: (me, { kind, on }) => ({ rows: reach(me, on).list(kind), people: named(on ? copies.get(on.id).people : people()), tick }),
+  list(me, { kind, ask, on }) {
+    const began = performance.now(), got = reach(me, on).list(kind, ask);
+    listing += performance.now() - began;
+    return { ...got, people: named(on ? copies.get(on.id).people : people()), tick };
+  },
   save(me, { kind, record, on }) {
     const load = id => { const r = one('SELECT * FROM record WHERE id=?', String(id ?? '')); return r && { ...JSON.parse(r.data), id: r.id, by: r.by }; }, old = on ? null : load(record?.id);
     const saved = reach(me, on).save(kind, record);
     if (on) return saved;
-    tick++; tell('tick');
+    changed();
     const def = own(lawOf(live())[0].kinds, kind);
     if (def) for (const n of messages(def, old, load(saved.id))) notify(kind, saved.id, n, me.id);
     return saved;
   },
-  remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) { tick++; tell('tick'); } },
+  remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) changed(); },
 
   // Answers with what is `stored` instead, if the wish would show any of that to the AI and the person has not said that they are `sure`.
   ask(me, { request, sure }) {
@@ -414,7 +425,7 @@ const api = {
   leave: me => { run('DELETE FROM session WHERE user=?', me.id); },
 
   // A copy has today's records if it is `real`, made-up ones if it is `filled`, and none otherwise. Test data of other systems is in both of the last two.
-  // shortcut: copies all records into memory; copy the file instead when they no longer fit
+  // shortcut: copies all records into memory; copy the newest only when that takes too long
   copy(me, { version: id, filled, ...sent }) {
     const v = openable(me, id, !sent.real), { model, checks } = JSON.parse(v.app), key = randomUUID(), real = !!sent.real;
     const fakes = ['member', 'other', 'owner', ...model.roles].map(p => ({ id: p, name: p[0].toUpperCase() + p.slice(1), roles: ['member', 'other'].includes(p) ? [] : [p] }));
@@ -424,6 +435,9 @@ const api = {
       : filled ? samples(model, all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`).map(x => JSON.parse(x.model)), fakes, tests) : Object.keys(model.kinds).flatMap(k => own(tests, k) ?? []);
     // Someone can have the app open on several devices, and each of them tries the version on copies of its own.
     for (const [old] of [...copies].filter(([, c]) => c.for === me.id && c.real === real).slice(0, real ? -3 : -20)) drop(old);
+    // Large copies of everyone together must not fill the memory.
+    const large = [...copies].filter(([, c]) => c.real), size = one('SELECT count(*) n FROM record').n;
+    if (real) for (const [old] of large.slice(0, Math.max(0, large.length + 1 - Math.max(2, Math.floor(1e6 / (size + 1)))))) drop(old);
     copies.set(key, { for: me.id, real, db: open(records), people: real ? people() : fakes, models: real ? judges(model) : [model] });
     setTimeout(drop, 30 * MINUTE, key).unref();
     return { id: key, checks, people: real ? undefined : fakes };
@@ -529,7 +543,7 @@ const git = repository(() => { const l = one('SELECT version, user FROM live ORD
 async function refresh(s) {
   const failed = (what, e) => { s[what] = String(e.message).slice(0, 300); console.error(`sources/${s.name}.js${what === 'error' ? '' : ', test data'}: ${s[what]}`); };
   // Without the real records nobody can tell whether the test data is really something else.
-  try { if (await read(s, db)) { tick++; tell('tick'); } Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) { failed('error', e); s.test = []; }
+  try { if (await read(s, db)) changed(); Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) { failed('error', e); s.test = []; }
   if (!s.error) try { s.test = await readTest(s, db) ?? []; s.testError = null; } catch (e) { s.test = []; failed('testError', e); }
   flush();
   setTimeout(refresh, s.minutes * MINUTE, s).unref();

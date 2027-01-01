@@ -206,6 +206,6 @@ increase(as_you_wish_ai_calls_total{result="failed"}[15m]) > 2   # wishes are fa
 
 ## Limits
 
-- All records must fit into the memory of the one process. Plan for up to some ten thousand records of a kind.
+- All records must fit into the memory of the one process: about half a gigabyte for 200,000. Apps ask for a page of a long list at a time, with search, order and totals worked out by the server. The access rules are part of that question to the database in memory, and each record is checked by them once more before it goes out. With very long lists, changes by others can take up to a minute to show.
 - Data of earlier versions of this framework, which kept it in an SQLite file, is not taken over.
 - Sources are read on a schedule, so what people see can be as old as `minutes` says.

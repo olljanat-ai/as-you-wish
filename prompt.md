@@ -45,7 +45,10 @@ Do not store what can be worked out from other records, such as totals, counts a
 The script runs once, as the body of an async function that gets `app` and `h`.
 
 - `app.me` is `{id, name, roles}`. `app.people` is `[{id, name, gone}]`; those who are `gone` still appear in old records but cannot be chosen.
-- `app.watch(kind, rows => …)` is the only way to read. It calls back with every record the person may see, oldest first, now and again after every change by anyone.
+- `app.watch(kind, show, query)` reads. It calls `show(rows, {count, sum})` with the records the person may see, now and again after every change by anyone. Without `query` these are all of them, oldest first.
+- `query` asks for a part, and the server does the work: `{where: {status: ['sent', null], assignee: 'me', due: {from: '2027-01-01', to: '2027-01-31'}}, search: 'text people typed', sort: '-at', limit: 50, skip: 100, sum: 'amount'}`. All of it is optional. `where` takes fields, `id`, `by` and `at`, each with a value, a list of values of which one must match, or `from` and `to` (both included) for a number, date or time. `search` finds records that have all the words in their texts. `sort` is one field, with `-` for descending. `count`, and `sum.amount`, are of everything that matches, not only of the rows you get. `limit: 0` gives only these.
+- Calling `watch` again with the same function and another query changes what it asks for, so define `show` once: `const load = () => app.watch('order', draw, {search: box.value, sort: '-at', limit: 50, skip: 50 * page});`.
+- `app.read(kind, query)` gives the rows once, for a download or to look something up.
 - `app.save(kind, record)` adds a record, or changes the one with that `id`. To change, send `id`, `rev` and the fields that change. Numbers must be numbers, not text from an input.
 - `app.remove(kind, id)` removes one.
 - `app.download('expenses.csv', rows)` gives the person a spreadsheet file: a list of rows, each a list of cells. For other kinds of files, give text instead of rows.
@@ -54,6 +57,8 @@ The script runs once, as the body of an async function that gets `app` and `h`.
 All of these return promises except `h`. When something is not allowed they throw, and the person is shown the reason without you doing anything.
 
 Saving and removing work only right after the person clicks or types, never on opening or on a timer.
+
+A kind that grows with every day of use, such as orders, messages or measurements, can reach hundreds of thousands of records. Never watch such a kind without `limit`, or `where` that keeps it small: show the newest 50 with a search box and buttons for more, get names of records it refers to with `where: {id: [ids on this page]}`, and get totals from `count` and `sum`, never by adding up the rows of one page. Kinds that stay small, such as rooms or projects, are simpler without a query.
 
 Callbacks from `watch` can come at any time, so redraw only the parts that show data. Keep forms and dialogs outside the parts you redraw, or people lose what they are typing.
 

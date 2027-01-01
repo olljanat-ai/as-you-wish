@@ -51,7 +51,7 @@ function mount(box, version, { me, people, on, mode = 'use', made, wide }) {
     if (mode !== 'driven' && (mode === 'idle' || !person)) throw Object.assign(new Error('saving, removing, downloading and opening links only work right after a click or a key press'), { fault: true });
   };
   const serve = {
-    list: async kind => { const { tick, ...got } = await call('list', { kind, on }); it.tick = tick; return got; },
+    list: async (kind, ask) => { const { tick, ...got } = await call('list', { kind, ask, on }); it.tick = tick; return got; },
     save: async (kind, record) => { acting(); const saved = await call('save', { kind, record, on }); it.dirty = false; return saved; },
     remove: async (kind, id) => { acting(); await call('remove', { kind, id, on }); },
     download: async (name, text) => {

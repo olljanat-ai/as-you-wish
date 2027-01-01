@@ -120,7 +120,7 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 - No file uploads, payments, scheduled jobs other than reminders by email, or writing to other systems, and nothing computed in secret: what the script works out, the person's browser works out.
 - Without company sign-in, people get in with one-time links. There is no password or passkey.
 - It runs whole apps. It is not a library for an app you already have: no other site can show it inside its own page. Other systems can read what an owner opens to them, but not write.
-- Each app is one process that keeps a copy of its data in memory. Lists are read whole, so it suits up to some ten thousand records of a kind.
+- Each app is one process that keeps a copy of its data in memory. An app with 200,000 records of a kind opens in under a second and needs about half a gigabyte of memory. Apps made before lists could be read in parts still read them whole, until someone wishes for pages.
 - Rules can keep records unique and keep them from overlapping, but not count or add them up. For example, only the script can notice that a budget is used up.
 - A version that runs on real records could in theory signal to one being tried out next to it, for example through timing. Both would have to be written to do that.
 - An approved version acts with the rights of whoever uses it. The rules limit that and the log shows it, but the code itself has been checked only by the AI and by its checks.

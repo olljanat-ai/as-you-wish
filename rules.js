@@ -59,6 +59,55 @@ export const allows = (def, op, me, old, next, get) => (def[op] ?? []).some(r =>
   && holds(r.when, old, me, def) && holds(r.to, next, me, def)
   && (!r.set || Object.keys(def.fields).every(f => r.set.includes(f) || same(old?.[f], next[f]))));
 
+// The same as `allows(def, 'read', …)`, as a condition in SQL for a row r of the table record: [text, values]. IS, because = gives NULL for what is missing, and NOT NULL is not true.
+export const readable = (def, me) => {
+  const put = [], value = v => { put.push(v); return '?'; };
+  const isSql = who => {
+    if (who === 'everyone') return '1';
+    if (who.startsWith('role:')) return me.roles.includes(who.slice(5)) ? '1' : '0';
+    const path = who.split('.'), last = path.pop();
+    const from = (r, [step, ...rest], n) => step ? `EXISTS(SELECT 1 FROM record r${n} WHERE r${n}.id=${r}.data->>'$.${step}' AND ${from(`r${n}`, rest, n + 1)})`
+      : last === 'by' ? `${r}.by IS ${value(me.id)}`
+      : `(${r}.data->>'$.${last}' IS ${value(me.id)} OR (json_type(${r}.data,'$.${last}') IS 'array' AND EXISTS(SELECT 1 FROM json_each(${r}.data,'$.${last}') WHERE value IS ${value(me.id)})))`;
+    return from('r', path, 1);
+  };
+  const holdsSql = cond => Object.entries(cond ?? {}).map(([f, values]) => `coalesce(r.data->'$.${f}','null') IN (${values.map(v => value(JSON.stringify(v === 'me' && def.fields[f].type === 'person' ? me.id : v))).join()})`);
+  const any = (def.read ?? []).map(r => `(${[isSql(r.who), ...(r.not ? [`NOT ${isSql(r.not)}`] : []), ...holdsSql(r.when), ...holdsSql(r.to)].join(' AND ')})`);
+  return [`(${any.join(' OR ') || '0'})`, put];
+};
+
+// What an app asks for, as the same kind of condition: {where: {field: value, [values] or {from, to}}, search}. It comes from a browser, so nothing in it is trusted.
+export function wanted(def, { where, search } = {}, me) {
+  const put = [], and = [], no = text => { throw new Refused(text); };
+  if (where != null && (typeof where !== 'object' || Array.isArray(where))) no('"where" must be an object.');
+  for (const [f, want] of Object.entries(where ?? {})) {
+    const type = column(def, f)[1], sql = column(def, f)[0];
+    if (want && typeof want === 'object' && !Array.isArray(want)) {
+      if (!['number', 'date', 'time'].includes(type) || !Object.keys(want).every(k => k === 'from' || k === 'to')) no(`"${f}" cannot be asked for like this.`);
+      for (const [k, op] of [['from', '>='], ['to', '<=']]) if (want[k] != null) {
+        const v = type === 'time' ? instant(want[k]) : want[k];
+        if (!v && v !== 0 || typeof v !== (type === 'number' ? 'number' : 'string')) no(`"${f}" cannot be compared with this.`);
+        and.push(`${sql}${op}?`); put.push(v);
+      }
+      continue;
+    }
+    const values = [want].flat().map(v => (v === 'me' && ['person', 'people'].includes(type) ? me.id : v ?? null));
+    if (values.length > 5000 || values.some(v => v !== null && !['string', 'number', 'boolean'].includes(typeof v))) no(`"${f}" cannot be compared with this.`);
+    const marks = values.map(() => '?').join();
+    if (SYSTEM.includes(f)) { and.push(`${sql} IN (${marks})`); put.push(...values.map(String)); continue; }
+    and.push(type === 'people' ? `(coalesce(r.data->'$.${f}','null') IN (${marks}) OR EXISTS(SELECT 1 FROM json_each(r.data,'$.${f}') WHERE json_quote(value) IN (${marks})))` : `coalesce(r.data->'$.${f}','null') IN (${marks})`);
+    for (let i = type === 'people' ? 2 : 1; i--;) put.push(...values.map(v => JSON.stringify(v)));
+  }
+  const words = String(search ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20), texts = Object.keys(def.fields).filter(f => ['text', 'choice'].includes(def.fields[f].type));
+  if (words.length) { and.push(`holds_words(concat_ws(' ', ''${texts.map(f => `, r.data->>'$.${f}'`).join('')}), ?)`); put.push(words.join(' ')); }
+  return [and.join(' AND ') || '1', put];
+}
+export function column(def, f) {
+  const type = f === 'id' ? 'text' : f === 'by' ? 'person' : f === 'at' ? 'time' : own(def.fields, f)?.type;
+  if (!type) throw new Refused(`There is no field "${String(f).slice(0, 40)}".`);
+  return [SYSTEM.includes(f) ? `r.${f}` : `r.data->>'$.${f}'`, type];
+}
+
 // Two days that touch are both taken, while a meeting can begin at the moment or number where another one ends.
 export const overlap = (def, { from, to, same: keys = [], when }, a, b) => {
   const before = (x, y) => (def.fields[from].type === 'date' ? x <= y : x < y), all = [a, b];

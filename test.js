@@ -14,10 +14,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import tedious from 'tedious';
 import { EMPTY, PROMPT, apply, review } from './ai.js';
-import { colours, contrast, readable, token } from './brand.js';
+import { colours, contrast, readable as readableColour, token } from './brand.js';
 import { styles } from './tailwind.js';
 import { readApp } from './git.js';
-import { checkValue, due, facts, news as messages, problems, samples } from './rules.js';
+import { Refused, allows, checkValue, due, facts, news as messages, problems, readable, samples } from './rules.js';
 import { access, open } from './store.js';
 
 const EXAMPLE = PROMPT.slice(PROMPT.lastIndexOf('<note>')); // the app the AI is shown as an example is the one tested here
@@ -120,7 +120,7 @@ describe('rules', () => {
     const { id, rev, by } = anna.save('expense', { ...taxi, by: 'bob', at: '2000-01-01' });
     assert.equal(by, 'anna', 'nobody can add something in the name of someone else');
     for (const wrong of [{ status: 'approved' }, { amount: -1 }, { amount: '12' }, { amount: null }, { title: '' }, { title: 'x'.repeat(201) }, { paid: true }, { status: 'x' }]) assert.throws(() => anna.save('expense', { ...taxi, ...wrong }));
-    assert.deepEqual([anna, bob, mia].map(p => p.list('expense').length), [1, 0, 1]);
+    assert.deepEqual([anna, bob, mia].map(p => p.list('expense').rows.length), [1, 0, 1]);
     assert.throws(() => bob.save('expense', { id, title: 'Mine' }), /not there/, 'what you cannot see does not exist');
     assert.throws(() => bob.remove('expense', id), /not there/);
     assert.throws(() => anna.save('expense', { id, rev, status: 'approved' }), /not allowed/);
@@ -147,9 +147,9 @@ describe('rules', () => {
     assert.throws(() => anna.save('task', { title: 'x', project: b.id }), /must be a project you can see/);
     assert.throws(() => anna.save('task', { id: task.id, project: b.id }), /must be a project you can see/);
     assert.throws(() => anna.save('task', { id: task.id, due: '2027-02-31' }), /must be a day/);
-    assert.equal(bob.list('task').length, 0);
+    assert.equal(bob.list('task').rows.length, 0);
     assert.equal(mia.save('task', { id: task.id, project: b.id }).project, b.id, 'someone in both can move it');
-    assert.equal(bob.list('task').length, 1);
+    assert.equal(bob.list('task').rows.length, 1);
   });
 
   test('let two versions share records, because a save keeps what its version does not know', () => {
@@ -157,7 +157,7 @@ describe('rules', () => {
     const { anna } = everyone(db, newer, EXPENSES.model), { mia } = everyone(db, EXPENSES.model);
     const { id, rev } = anna.save('expense', { title: 'Taxi', amount: 12, status: 'sent', project: 'X' });
     assert.equal('project' in mia.save('expense', { id, rev, status: 'approved' }), false);
-    assert.deepEqual(anna.list('expense').map(x => [x.status, x.project]), [['approved', 'X']]);
+    assert.deepEqual(anna.list('expense').rows.map(x => [x.status, x.project]), [['approved', 'X']]);
   });
 
   test('with any mistake in them are refused, because a misspelt condition could open access', () => {
@@ -201,10 +201,10 @@ describe('rules', () => {
 
   test('make every accent colour readable, in light and in dark', () => {
     for (const colour of ['#ffff00', '#000000', '#ffffff', '#00ff00', '#ff0000', '#0000ff', '#7f7f7f', '#4338ca', '#e8590c', ...Array.from({ length: 200 }, (_, i) => `#${(i * 83886).toString(16).padStart(6, '0')}`)]) for (const dark of [false, true]) {
-      const [key, on] = readable(colour, dark);
+      const [key, on] = readableColour(colour, dark);
       for (const [a, b] of [[key, token('back', dark)], [key, token('panel', dark)], [key, token('soft', dark)], [on, key]]) assert.ok(contrast(a, b) >= 4.5, `${colour} became ${key}: ${a} on ${b}`);
     }
-    assert.equal(readable('#4338ca', false)[0], '#4338ca', 'one that is fine stays as it is');
+    assert.equal(readableColour('#4338ca', false)[0], '#4338ca', 'one that is fine stays as it is');
     for (const bad of ['red', '#fff', '#12345g', '}body{display:none', null]) assert.equal(colours(bad), '');
   });
 
@@ -224,6 +224,46 @@ describe('rules', () => {
     assert.deepEqual([texts(null, { state: 'open' }), texts(null, { state: 'done' }), texts({ state: 'open' }, { state: 'done' }), texts({ state: 'done' }, { state: 'done' }), texts({ state: 'open' }, { state: 'open' })], [['A new task'], [], ['It is done'], [], []]);
     const at = s => due(def, { id: 'a', state: 'open', due: '2027-03-10' }, new Date(s)).length;
     assert.deepEqual(['2027-03-09T07:59:00', '2027-03-09T08:00:00', '2027-03-10T07:59:00', '2027-03-10T08:01:00'].map(at), [0, 1, 1, 0]);
+  });
+
+  test('allow exactly the same when the database decides', () => {
+    let seed = 7, shown = 0, all = 0;
+    const n = max => (seed = (seed * 48271) % 2147483647) % max, pick = a => a[n(a.length)], some = (a, max) => Array.from({ length: 1 + n(max) }, () => pick(a));
+    const ids = ['anna', 'bob', 'mia', `o'x"\\`], STATES = ['open', `it's "so"`, 'ä\\n'], value = { state: STATES, size: [0, 1, -2.5, 1e21], done: [true, false], who: [...ids, 'me'], day: ['2027-01-01', '2026-02-03'] };
+    const fields = to => ({ title: { type: 'text' }, state: { type: 'choice', of: STATES }, size: { type: 'number' }, done: { type: 'bool' }, who: { type: 'person' }, team: { type: 'people' }, day: { type: 'date' }, up: { type: 'ref', to } });
+    const who = () => pick(['everyone', 'role:boss', 'by', 'who', 'team', 'up.by', 'up.who', 'up.team', 'up.up.by', 'up.up.team']);
+    const cond = () => Object.fromEntries(some(Object.keys(value), 2).map(f => [f, some([...value[f], null], 2)]));
+    const rule = () => ({ who: who(), ...(n(3) ? {} : { not: who() }), ...(n(2) ? { when: cond() } : {}), ...(n(5) ? {} : { to: cond() }) });
+    for (let round = 0; round < 60; round++) {
+      const model = () => ({ name: 'x', lang: 'en', roles: ['boss'], kinds: { a: { fields: fields('b'), read: some([0], 3).map(rule) }, b: { fields: fields('a'), read: some([0], 3).map(rule) } } });
+      const models = [model(), ...(n(2) ? [model()] : [])];
+      const rows = Array.from({ length: 60 }, (_, i) => { const kind = i % 2 ? 'a' : 'b', data = {};
+        for (const f of Object.keys(value)) if (n(4)) data[f] = pick([...value[f].filter(v => v !== 'me'), null]);
+        if (n(4)) data.team = pick([null, [], some(ids, 3)]); if (n(4)) data.up = pick([`r${n(62)}`, null]); data.title = pick(['Ärla', 'taxi home', '100%_']);
+        return { id: `r${i}`, kind, by: pick(ids), at: new Date(1.8e12 + i * 1e6).toISOString(), rev: 1, data: JSON.stringify(data) }; });
+      const db = open(rows), load = id => { const r = rows.find(x => x.id === id); return r && { ...JSON.parse(r.data), id: r.id, by: r.by }; };
+      for (const kind of ['a', 'b']) for (const id of ids) for (const roles of [[], ['boss']]) for (const { kinds } of models) {
+        const me = { id, roles }, [sql, put] = readable(kinds[kind], me), got = db.prepare(`SELECT id FROM record r WHERE kind='${kind}' AND ${sql}`).all(...put).map(r => r.id);
+        assert.deepEqual(got, rows.filter(r => r.kind === kind).map(r => load(r.id)).filter(r => allows(kinds[kind], 'read', me, r, r, load)).map(r => r.id), JSON.stringify(kinds[kind].read));
+        shown += got.length; all += 30;
+      }
+      const me = { id: 'anna', roles: [] }, data = access({ db, models, me, people: [] }), whole = data.list('a').rows, ask = a => data.list('a', a), ordered = a => ask(a).rows.map(r => r.id);
+      assert.deepEqual(ordered({}), whole.map(r => r.id));
+      const where = cond(), fits = r => Object.entries(where).every(([f, vs]) => vs.some(v => (v === 'me' ? 'anna' : v) === r[f])), fit = whole.filter(fits);
+      assert.deepEqual(ordered({ where }), fit.map(r => r.id));
+      assert.deepEqual(ordered({ where, sort: '-at', limit: 2, skip: 1 }), fit.map(r => r.id).reverse().slice(1, 3));
+      const { rows: none, count, sum } = ask({ where: { size: { from: -3, to: 1 } }, limit: 0, sum: 'size' }), sized = whole.filter(r => r.size !== null && r.size <= 1);
+      assert.deepEqual([none, count, sum.size], [[], sized.length, sized.reduce((s, r) => s + r.size, 0)]);
+      assert.deepEqual(ordered({ search: 'HOME Ta' }), whole.filter(r => r.title === 'taxi home').map(r => r.id));
+      assert.deepEqual(ordered({ search: 'ärl' }), whole.filter(r => r.title === 'Ärla').map(r => r.id));
+      assert.deepEqual(ordered({ where: { team: 'me' } }), whole.filter(r => r.team.includes('anna')).map(r => r.id));
+      assert.deepEqual(ordered({ where: { id: ['r1', 'r3'], by: ids, at: { from: '2027-01-01' } } }), whole.filter(r => ['r1', 'r3'].includes(r.id)).map(r => r.id));
+      db.close();
+    }
+    assert.ok(shown > all * 0.1 && shown < all * 0.9, 'both answers come up often');
+    const data = access({ db: open(), models: [EXPENSES.model], me: people[0], people });
+    for (const bad of [{ where: { secret: 1 } }, { where: { "title' OR 1=1 --": 1 } }, { where: { toString: 1 } }, { where: [] }, { where: 'x' }, { where: { title: { from: 'a' } } }, { where: { amount: { from: '1' } } }, { where: { amount: { like: 1 } } }, { where: { title: [[1]] } },
+      { where: { at: { from: 'x' } } }, { sort: 'x' }, { sort: 'at; DROP TABLE record' }, { sort: 'by' }, { limit: -1 }, { limit: 1.5 }, { limit: '1' }, { skip: -1 }, { sum: 'title' }, { sum: ['x'] }]) assert.throws(() => data.list('expense', bad), Refused, JSON.stringify(bad));
   });
 
   test('make up records of every shape people could have saved', () => {
@@ -1274,6 +1314,41 @@ describe('the browser', { concurrency: 3 }, () => {
     await bob.button('Close').last().click();
     await bob.app.getByText('Nothing yet').waitFor();
     assert.equal(await bob.app.getByText('Brighter').count(), 0);
+  });
+
+  test('shows an app with many records a page at a time', async t => {
+    const js = `const box = h('input', { 'aria-label': 'Find', oninput: () => { page = 0; load(); } }), list = h('ul'), total = h('p'); let page = 0;
+      const draw = (rows, { count, sum }) => { total.textContent = count + ' orders, ' + sum.amount; list.replaceChildren(...rows.map(r => h('li', null, r.title))); };
+      const load = () => app.watch('order', draw, { search: box.value, sort: '-at', limit: 20, skip: 20 * page, sum: 'amount' });
+      document.body.append(box, h('button', { onclick: () => { page++; load(); } }, 'Older'), h('button', { onclick: () => app.save('order', { title: 'Brand new', amount: 1 }) }, 'Add'),
+        h('button', { onclick: async () => { total.textContent = (await app.read('order', { where: { amount: { from: 5, to: 7 } } })).length + ' read'; } }, 'Read'), total, list); load();`;
+    const order = { fields: { title: { type: 'text' }, amount: { type: 'number' } }, read: [{ who: 'by' }, { who: 'role:owner' }], create: [{ who: 'everyone' }] };
+    const w = await world(t, () => answer({ model: withKinds(EXPENSES.model, { order }), page: '<body class="p-4"><h1>Orders</h1>', js, checks: { Opens: [['see', 'Orders']] } }));
+    await w.owner.ask('orders'); await w.share();
+    const N = Number(process.env.MANY ?? 3000), anna = await w.link('Anna');
+    await w.stop();
+    for (let i = 0; i < N; i += 900) await w.sql(`INSERT INTO app_record(n, id, kind, ${MSSQL ? '[by]' : 'by'}, at, rev, data) VALUES ${Array.from({ length: Math.min(900, N - i) }, (_, j) => i + j)
+      .map(j => `(${j + 1000}, 'o${j}', 'order', '${j % 3 ? 'x' : anna.id}', '${new Date(1.7e12 + j * 1000).toISOString()}', 1, '{"title":"Order ${j}","amount":${j % 10}}')`)}`);
+    const sum = (from, all) => all.reduce((s, j) => s + j % 10, from), mine = Array.from({ length: Math.ceil(N / 3) }, (_, i) => i * 3);
+    await w.start();
+    const began = Date.now(), page = await visit(anna.url.replace(/^http:\/\/[^/]+/, w.url)), items = page.app.getByRole('listitem');
+    await page.app.getByText(`${mine.length} orders, ${sum(0, mine)}`).waitFor();
+    const took = Date.now() - began;
+    if (N > 1e5) console.log(`${N} records: opened in ${took} ms`);
+    assert.ok(took < 2000 || process.env.CI, `opened in ${took} ms`);
+    assert.equal(await items.count(), 20);
+    assert.equal(await items.first().textContent(), `Order ${mine.at(-1)}`, 'the newest she may see');
+    await page.app.getByRole('button', { name: 'Older' }).click();
+    await page.app.getByText(`Order ${mine.at(-21)}`, { exact: true }).waitFor();
+    assert.equal(await items.count(), 20, 'the other page took the place of the first one');
+    await page.app.getByLabel('Find').fill('order 299');
+    await until(async () => (await items.allTextContents()).every(s => s.includes('299')), 'found');
+    await page.app.getByLabel('Find').fill('');
+    await page.app.getByRole('button', { name: 'Add' }).click();
+    await page.app.getByText(`${mine.length + 1} orders, ${sum(1, mine)}`).waitFor();
+    assert.equal(await items.first().textContent(), 'Brand new');
+    await page.app.getByRole('button', { name: 'Read' }).click();
+    await page.app.getByText(`${mine.filter(j => j % 10 >= 5 && j % 10 <= 7).length} read`).waitFor();
   });
 
   test('gets people out of a version that never ends', async t => {

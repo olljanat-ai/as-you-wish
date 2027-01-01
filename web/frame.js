@@ -10,7 +10,10 @@ const start = (() => {
   let port, code, calls = 0, typed = 0, waiting;
 
   const ask = (fn, ...args) => new Promise((yes, no) => { open.set(++calls, { yes, no }); port.postMessage({ n: calls, fn, args }); });
-  const refresh = async w => { const { rows, people } = await ask('list', w.kind); app.people = people; w.show(rows); };
+  const refresh = async w => {
+    const turn = w.turn = (w.turn ?? 0) + 1, { rows, people, count, sum } = await ask('list', w.kind, w.ask);
+    if (turn === w.turn) { app.people = people; w.show(rows, { count, sum }); } // answers can come in another order than they were asked for
+  };
   const refreshAll = () => Promise.all(watches.map(refresh));
   const change = async (...call) => { const result = await ask(...call); typed = 0; await refreshAll(); return result; };
   // Someone else's change waits until this person has not typed for a while, so a redraw never eats half a sentence.
@@ -22,7 +25,9 @@ const start = (() => {
   const csv = rows => rows.map(row => row.map(cell).join(comma ? ';' : ',')).join('\r\n');
 
   const app = {
-    watch: (kind, show) => { const w = { kind, show }; watches.push(w); return refresh(w); },
+    // With a `show` that is known already, it changes what is asked for.
+    watch: (kind, show, query) => { let w = watches.find(x => x.show === show && x.kind === kind); if (!w) watches.push(w = { kind, show }); w.ask = query; return refresh(w); },
+    read: async (kind, query) => (await ask('list', kind, query)).rows,
     save: (kind, record) => change('save', kind, record),
     remove: (kind, id) => change('remove', kind, id),
     download: (name, content) => ask('download', name, Array.isArray(content) ? csv(content) : content),
