@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>App</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/shell.css">
+<script type="module" src="/shell.js"></script>
+<body>
+<main id="stage"></main>
+<footer>
+  <div id="news"><p id="said" role="status"></p><span id="timer" aria-hidden="true"></span><span id="actions"></span></div>
+  <form id="ask">
+    <textarea id="request" rows="1" required maxlength="20000" aria-label="What should be different?" placeholder="What should be different?" aria-describedby="hint"></textarea>
+    <button class="key">Send</button>
+    <button type="button" id="manage">Manage</button>
+    <small id="hint">The AI reads what you write here, but never what is stored in the app.</small>
+  </form>
+</footer>
+<div id="preview" inert hidden></div>
+<dialog id="panel" aria-labelledby="title"><header><h1 id="title">Manage</h1><form method="dialog"><button>Close</button></form></header><div id="content"></div></dialog>

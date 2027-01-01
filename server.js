@@ -1,0 +1,364 @@
+// The fixed part: who you are, which version you get, and what it takes for a change to reach everyone.
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { EMPTY, apply, names, review, taken, think } from './ai.js';
+import { Refused, facts, own, samples } from './rules.js';
+import { access, open } from './store.js';
+
+const db = open(process.env.DB ?? 'app.db');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
+    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);`);
+const one = (sql, ...args) => db.prepare(sql).get(...args);
+const all = (sql, ...args) => db.prepare(sql).all(...args);
+const run = (sql, ...args) => db.prepare(sql).run(...args);
+
+// ---- People. There are no passwords: a link works once and turns into a session cookie.
+
+const MINUTE = 60e3, DAY = 1440 * MINUTE, SESSION = 30 * DAY;
+const hash = token => createHash('sha256').update(String(token)).digest('hex');
+const token = (user, link, lasts) => {
+  const t = randomBytes(32).toString('base64url');
+  run('DELETE FROM session WHERE expires<?', Date.now());
+  run('INSERT INTO session VALUES(?,?,?,?)', hash(t), user, link, Date.now() + lasts);
+  return t;
+};
+const person = u => u && { ...u, roles: JSON.parse(u.roles), gone: !!u.gone };
+const user = id => person(one('SELECT * FROM user WHERE id=?', id));
+const people = () => all('SELECT * FROM user').map(person);
+const named = list => list.map(({ id, name, gone }) => ({ id, name, gone }));
+const addUser = (name, roles) => { const id = randomUUID(); run('INSERT INTO user(id, name, roles) VALUES(?,?,?)', id, name, JSON.stringify(roles)); return id; };
+const isOwner = me => me.roles.includes('owner');
+
+// ---- Versions. A version is a row that builds on a parent. Releasing, undoing and going back only move pointers:
+// `live` is what everybody has, and user.version is what one person has instead.
+
+const version = id => one('SELECT * FROM version WHERE id=?', Number(id));
+const app = id => JSON.parse(version(id).app);
+const live = () => one('SELECT version FROM live ORDER BY rowid DESC LIMIT 1').version;
+// A version and everything it builds on, newest first. Ids do not tell the order: a wish can be built again long after it was made.
+const line = id => all(`WITH RECURSIVE up(id, parent, depth) AS (SELECT id, parent, 0 FROM version WHERE id=? UNION ALL SELECT v.id, v.parent, depth+1 FROM version v JOIN up ON v.id=up.parent)
+  SELECT v.id, v.user, v.request, v.reports FROM up JOIN version v USING(id) ORDER BY depth`, id ?? 0);
+const includes = (id, earlier) => line(id).some(v => v.id === earlier);
+const since = (id, base) => { const known = new Set(line(base).map(v => v.id)); return line(id).filter(v => !known.has(v.id)).reverse(); };
+const pending = u => since(u.version, live()).filter(v => v.user === u.id);
+// Can be shared as it is: nothing everybody has is missing, and nothing of someone else's that the owner took back is in it.
+const fits = id => includes(id, live()) && since(id, live()).every(v => v.user === version(id).user);
+const addVersion = v => run(`INSERT INTO version(${Object.keys(v)}) VALUES(${Object.keys(v).map(() => '?')})`, ...Object.values(v)).lastInsertRowid;
+const openable = (me, id) => {
+  const v = version(id);
+  if (!v?.app || !(v.user === me.id || isOwner(me) || one('SELECT 1 FROM live WHERE version=?', v.id))) throw new Refused('There is no such version.');
+  return v;
+};
+// The models of all versions anyone has used or is about to: those its author had or `id` builds on, and the private ones of other people.
+const models = (id, author) => {
+  const base = new Set(line(id).map(v => v.id)), mine = [], theirs = [];
+  for (const v of all(`SELECT id, user, app->'$.model' model FROM version WHERE state IN ('done', 'declined') OR state='checking' AND user<>?`, author))
+    (base.has(v.id) || v.user === author ? mine : theirs).push(JSON.parse(v.model));
+  return { mine, theirs };
+};
+// Starts wishes over, on top of what their author has by now. A rebuild is dropped instead: advance() makes a new one if it is still needed.
+const restart = (who, states, id = null) => run(`UPDATE version SET state=CASE WHEN source IS NULL THEN 'queued' ELSE 'dropped' END, tries=0, problems='[]', seen=0
+  WHERE user=? AND state IN (${states}) AND id=ifnull(?, id)`, who, id);
+
+// A person whose private changes everybody has by now is back on everybody's version.
+const rejoin = u => { if (u.version && !pending(u).length) { run('UPDATE user SET version=NULL WHERE id=?', u.id); u.version = null; } };
+
+// Gives a person's next wish to the AI. One at a time per person, always on top of what everybody has by now.
+function advance(me) {
+  rejoin(me);
+  if (one(`SELECT 1 FROM version WHERE user=? AND state IN ('building', 'checking')`, me.id)) return;
+  const base = live(), started = Date.now();
+  // Everybody's version moved on under a private one. Code is not merged: the same wishes are built again on the new version.
+  if (me.version && !fits(me.version) && !one(`SELECT 1 FROM version WHERE parent=? AND source=? AND state<>'dropped'`, base, me.version))
+    return void build(addVersion({ user: me.id, request: pending(me).map(v => v.request).join('\n\n'), reports: JSON.stringify(pending(me).flatMap(v => JSON.parse(v.reports))),
+      parent: base, source: me.version, state: 'building', app: version(base).app, started }));
+  const next = one(`SELECT id FROM version WHERE user=? AND state='queued' ORDER BY id LIMIT 1`, me.id);
+  if (!next) return;
+  const parent = me.version ?? base;
+  run(`UPDATE version SET state='building', parent=?, app=?, started=? WHERE id=?`, parent, version(parent).app, started, next.id);
+  build(next.id);
+}
+
+// One round with the AI. Everything it needs is in the row, so a restart of the server simply runs it again.
+async function build(id) {
+  const v = version(id), base = app(v.parent), draft = JSON.parse(v.app);
+  const settle = (state, note) => run('UPDATE version SET state=?, note=? WHERE id=?', state, note, id);
+  // While the AI was busy, the person may have undone what this builds on, or the owner may have declined it.
+  const obsolete = () => { const now = version(id); return now.state !== 'building' || now.started !== v.started; };
+  try {
+    const answer = await think({ app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
+      taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems) });
+    if (obsolete()) return;
+    const result = apply(draft, answer);
+    run('UPDATE version SET app=?, note=?, tries=tries+1 WHERE id=?', JSON.stringify(result.app), result.note ?? v.note ?? 'Done.', id);
+    if (!result.changed && !v.tries) {
+      if (v.source) run('UPDATE user SET version=NULL WHERE id=? AND version=?', v.user, v.source); // everybody's version already does what this person wanted
+      return settle('answered', result.note ?? 'The AI had no answer to this.');
+    }
+    // Looked up again after the wait: two people must never end up with the same new name, or one could read what the other keeps under it.
+    const { mine, theirs } = models(v.parent, v.user), bad = [...result.bad, ...review(result.app, base, mine, theirs)];
+    if (bad.length) retry(id, bad); else run(`UPDATE version SET state='checking', problems='[]' WHERE id=?`, id);
+  } catch (e) {
+    if (obsolete()) return;
+    if (!(e instanceof Refused)) console.error(e);
+    settle('failed', e instanceof Refused ? e.message : 'The AI could not be reached. The owner can find the reason in the server log.');
+  }
+}
+function retry(id, problems) {
+  if (version(id).tries >= 4) return run(`UPDATE version SET state='failed', note=? WHERE id=?`, `This did not pass its checks: ${problems[0]}`, id);
+  run(`UPDATE version SET state='building', problems=? WHERE id=?`, JSON.stringify(problems), id);
+  build(id);
+}
+
+// ---- What a signed-in person can ask for. Each function gets who is asking and what they sent.
+
+// Whose rules count while someone uses a model: its own and those of everybody's version. For a name everybody's version has dropped,
+// the last shared version that had it still decides. Otherwise a private version could bring the name back and open up the old data.
+function judges(model) {
+  const left = new Set(names(model).map(n => n[0])), models = [model];
+  for (const shared of all(`SELECT v.app->'$.model' model FROM live JOIN version v ON v.id=live.version ORDER BY live.rowid DESC`).map(l => JSON.parse(l.model))) {
+    const kinds = {};
+    for (const [n] of names(shared)) if (left.delete(n)) { const kind = n.split('.')[0]; kinds[kind] = shared.kinds[kind]; }
+    if (Object.keys(kinds).length) models.push({ kinds });
+  }
+  return models;
+}
+const law = new Map(); // what judges() says about every version in use; emptied when everybody's version changes
+const lawOf = id => { if (!law.has(id)) { const { model } = app(id); law.set(id, id === live() ? [model] : judges(model)); } return law.get(id); };
+
+// Copies to try versions on. The same rules count there, so no version shows anyone more real data before it is shared.
+const copies = new Map();
+const drop = key => { copies.get(key)?.db.close(); copies.delete(key); };
+const reach = (me, on) => {
+  if (!on) return access({ db, me, people: people(), models: lawOf(me.version ?? live()) });
+  const copy = copies.get(on.id);
+  if (copy?.for !== me.id) throw new Refused('This copy is gone. Open it again.');
+  return access({ ...copy, me: copy.real ? me : copy.people.find(p => p.id === on.as) ?? copy.people[0] }); // real data only ever as yourself
+};
+let tick = Date.now(); // changes whenever any record does
+const text = (s, max) => { s = typeof s === 'string' ? s.trim() : ''; if (!s || s.length > max) throw new Refused(`Write something, up to ${max} characters.`); return s; };
+// People describe a problem with what they see on the screen. This finds the names and whole texts in a wish that are stored here, as far as they can see them.
+const plain = s => ` ${s.match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? ''} `;
+const storedIn = (wish, me) => {
+  const data = reach(me), { kinds } = lawOf(me.version ?? live())[0], all = plain(wish);
+  const texts = Object.entries(kinds).flatMap(([kind, { fields }]) => data.list(kind).flatMap(r => Object.keys(fields).filter(f => fields[f].type === 'text').map(f => r[f] ?? '')));
+  return [...new Set([...people().map(p => p.name), ...texts])].filter(v => v !== 'Owner' && plain(v).length > 4 && all.includes(plain(v)));
+};
+const someone = id => { const u = user(String(id)); if (!u || u.gone) throw new Refused('There is no such person.'); return u; };
+// An owner can hand out the roles of their own private version too. Nobody else's version knows them yet, so they give nothing until it is shared.
+const roles = me => [...new Set(['owner', ...lawOf(live())[0].roles, ...lawOf(me.version ?? live())[0].roles])];
+// What a browser reports names a line of the script by its number. What the line says comes from here, so a report cannot pass off anything else as code.
+const quote = (text, id) => {
+  const lines = app(id).js.split(/\r\n?|\n/);
+  return text.replace(/line (\d+) of the script/g, (s, n) => { const line = lines[n - 1]?.trim(); return line ? `${s} (${line.slice(0, 200)})` : 'the script'; });
+};
+const draftOf = v => `${v.started}.${v.tries}`; // the same row holds a new draft after every round with the AI
+
+const api = {
+  // shortcut: every open page asks for this every 1.5 s; push it over an open connection when there are hundreds of people
+  state(me) {
+    advance(me);
+    const now = live(), mine = me.version ?? now, first = which => one(`SELECT * FROM version WHERE user=? AND ${which} ORDER BY id LIMIT 1`, me.id);
+    const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined') AND NOT seen`);
+    return {
+      me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick,
+      queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
+      job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
+      result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
+      owner: isOwner(me) && {
+        roles: roles(me),
+        people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
+        // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
+        waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), note: version(p.version).note,
+          requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
+        history: all('SELECT version, user, at FROM live ORDER BY rowid DESC LIMIT 50').map((l, i, a) => ({ version: l.version, at: l.at, by: l.user && user(l.user).name,
+          requests: a[i + 1] ? since(l.version, a[i + 1].version).map(v => v.request) : [] })),
+      },
+    };
+  },
+
+  list: (me, { kind, on }) => ({ rows: reach(me, on).list(kind), people: named(on ? copies.get(on.id).people : people()), tick }),
+  save: (me, { kind, record, on }) => { const saved = reach(me, on).save(kind, record); if (!on) tick++; return saved; },
+  remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) tick++; },
+
+  // Answers with what is `stored` instead, if the wish would show any of that to the AI and the person has not said that they are `sure`.
+  ask(me, { request, sure }) {
+    if (one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n >= 10) throw new Refused('Ten wishes are waiting already. Let some of them finish first.');
+    // When the AI only answered last time, it may have asked something. What was said then is part of this wish, for the AI and for the owner.
+    const last = one(`SELECT * FROM version WHERE user=? AND state<>'dropped' ORDER BY id DESC LIMIT 1`, me.id), wish = quote(text(request, 20000), me.version ?? live()), stored = sure ? [] : storedIn(wish, me);
+    if (stored.length) return { stored: stored.slice(0, 5) };
+    const said = last?.state === 'answered' && !last.source ? `${last.request}\n\nThe AI answered: ${last.note}\n\n` : '';
+    addVersion({ user: me.id, request: (said.length < 20000 ? said : '') + wish, state: 'queued' });
+    advance(me);
+  },
+  // The browser of the person who will get the version has tried it. Lying here only breaks the liar's own app: an owner's browser checks again before sharing.
+  // `stop`: it failed on real records only, and the person does not want the AI to hear about it.
+  checked(me, { id, draft, failures, stop }) {
+    const v = version(id);
+    if (v?.user !== me.id || v.state !== 'checking' || draftOf(v) !== draft || !Array.isArray(failures)) return;
+    if (stop) return void run(`UPDATE version SET state='failed', note='It works with made-up records, but not with yours.' WHERE id=?`, v.id);
+    const bad = failures.slice(0, 10).map(f => quote(String(f).slice(0, 1500), v.id));
+    if (bad.length) { run('UPDATE version SET reports=? WHERE id=?', JSON.stringify([...JSON.parse(v.reports), ...bad]), v.id); return void retry(v.id, bad); }
+    run(`UPDATE version SET state='done', seen=? WHERE id=?`, v.source ? 1 : 0, v.id);
+    run('UPDATE user SET version=? WHERE id=?', v.id, me.id);
+  },
+  ok: (me, { id }) => { run('UPDATE version SET seen=1 WHERE id=? AND user=?', Number(id), me.id); },
+  again: (me, { id }) => { restart(me.id, `'failed'`, Number(id)); },
+  undo(me) {
+    if (!me.version) return;
+    run('UPDATE version SET seen=1 WHERE id=?', me.version);
+    run('UPDATE user SET version=? WHERE id=?', version(me.version).parent, me.id);
+    restart(me.id, `'building', 'checking'`);
+  },
+  leave: me => { run('DELETE FROM session WHERE user=?', me.id); },
+
+  // A copy has today's records if it is `real`, made-up ones if it is `filled`, and none otherwise.
+  // shortcut: copies all records into memory; copy the file instead when they no longer fit
+  copy(me, { version: id, filled, ...sent }) {
+    const v = openable(me, id), { model, checks } = JSON.parse(v.app), key = randomUUID(), real = !!sent.real;
+    const fakes = ['member', 'other', 'owner', ...model.roles].map(p => ({ id: p, name: p[0].toUpperCase() + p.slice(1), roles: ['member', 'other'].includes(p) ? [] : [p] }));
+    if (filled) fakes.push({ id: 'gone', name: 'Someone who left', roles: [], gone: true });
+    const records = real ? db.prepare('SELECT * FROM record').iterate()
+      : filled ? samples(model, all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`).map(x => JSON.parse(x.model)), fakes) : [];
+    // Someone can have the app open on several devices, and each of them tries the version on copies of its own.
+    for (const [old] of [...copies].filter(([, c]) => c.for === me.id && c.real === real).slice(0, real ? -3 : -20)) drop(old);
+    copies.set(key, { for: me.id, real, db: open(':memory:', records), people: real ? people() : fakes, models: real ? judges(model) : [model] });
+    setTimeout(drop, 30 * MINUTE, key).unref();
+    return { id: key, checks, people: real ? undefined : fakes };
+  },
+};
+
+// What an owner approves: the rules and checks a version changes, and what is already stored in its new parts,
+// because that may have been put there under looser rules than the ones proposed now.
+function difference(id, base) {
+  const a = app(id), b = app(base), known = new Set(names(b.model).map(n => n[0]));
+  const lines = x => [...facts(x.model), ...Object.entries(x.checks).map(([n, steps]) => `Checked: ${n} — ${steps.map(s => s.join(' ')).join(' · ')}`)], after = lines(a), before = lines(b);
+  const early = names(a.model).map(([n]) => [n, ...n.split('.')]).filter(([n, kind, field]) => !known.has(n) && (!field || known.has(kind)))
+    .map(([n, kind, field]) => [n, one(`SELECT COUNT(*) n FROM record WHERE kind=?${field ? ` AND data->>'$.${field}' IS NOT NULL` : ''}`, kind).n]).filter(x => x[1]).map(x => x.join(': '));
+  return { added: after.filter(l => !before.includes(l)), removed: before.filter(l => !after.includes(l)), early };
+}
+
+// Only owners can do these, and the log keeps who did what.
+const owners = {
+  share(me, { version: id }) {
+    if (version(id)?.state !== 'done') throw new Refused('There is no such version.');
+    if (!one('SELECT 1 FROM live WHERE version=?', Number(id)) && !fits(id)) throw new Refused('This version is being brought up to date first. Try again in a moment.');
+    run('INSERT INTO live VALUES(?,?,?)', Number(id), me.id, new Date().toISOString());
+    law.clear();
+    people().forEach(rejoin);
+  },
+  decline(me, { user: id }) {
+    const u = someone(id);
+    for (const v of pending(u)) run(`UPDATE version SET state='declined', seen=0 WHERE id=? AND id NOT IN (SELECT version FROM live)`, v.id);
+    run('UPDATE user SET version=NULL WHERE id=?', u.id);
+    restart(u.id, `'building', 'checking'`);
+  },
+  invite(me, { name }) { const id = addUser(text(name, 60), []); return { user: id, link: token(id, 1, 7 * DAY) }; },
+  link: (me, { user: id }) => ({ link: token(someone(id).id, 1, 7 * DAY) }),
+  rename: (me, { user: id, name }) => { run('UPDATE user SET name=? WHERE id=?', text(name, 60), someone(id).id); },
+  roles(me, { user: id, roles: wanted }) {
+    const u = someone(id), known = roles(me);
+    if (!Array.isArray(wanted) || !wanted.every(r => known.includes(r) || u.roles.includes(r))) throw new Refused('There is no such role.');
+    if (u.id === me.id && !wanted.includes('owner')) throw new Refused('You cannot stop being an owner yourself. Ask another owner.');
+    run('UPDATE user SET roles=? WHERE id=?', JSON.stringify([...new Set(wanted)]), u.id);
+  },
+  signout: (me, { user: id }) => { run('DELETE FROM session WHERE user=?', someone(id).id); },
+  dismiss(me, { user: id }) {
+    const u = someone(id);
+    if (u.id === me.id) throw new Refused('You cannot remove yourself. Ask another owner.');
+    run('UPDATE user SET gone=1, roles=?, version=NULL WHERE id=?', '[]', u.id);
+    run('DELETE FROM session WHERE user=?', u.id);
+    restart(u.id, `'building', 'checking'`);
+  },
+};
+
+// ---- The web
+
+const file = name => readFileSync(new URL('web/' + name, import.meta.url), 'utf8');
+const FRAME = file('frame.js');
+const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/shell.css': ['text/css', file('shell.css')] };
+const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
+// Code written by the AI gets a screen and nothing else. It cannot reach any server, this one included, nor see who is signed in.
+// The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
+const LOCKED = scripts => `sandbox allow-scripts allow-forms; default-src 'none'; script-src ${scripts.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ')}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'`;
+
+function page(v) {
+  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html><html lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><script>${FRAME}</script><body>${page}\n`;
+  // What HTML would read differently from how it is written here would change the hash, or end the script early.
+  const code = `start(async (app, h) => {\n${js.replace(/\r\n?/g, '\n').replaceAll('\0', '').replace(/<(?=\/script|!--)/gi, '\\x3c')}\n})`;
+  return [LOCKED([FRAME, code]), `${top}<script id="js" data-line="${top.split('\n').length}">${code}</script>`];
+}
+
+const local = req => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '');
+const cookie = req => (local(req) ? 's' : '__Host-s');
+function signedIn(req) {
+  const t = (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(cookie(req) + '='))?.split('=')[1];
+  const s = t && one('SELECT * FROM session WHERE hash=? AND link=0 AND expires>?', hash(t), Date.now());
+  if (s && s.expires < Date.now() + SESSION - DAY) run('UPDATE session SET expires=? WHERE hash=?', Date.now() + SESSION, s.hash);
+  return s && user(s.user);
+}
+async function body(req) {
+  let s = '';
+  for await (const part of req.setEncoding('utf8')) if ((s += part).length > 1e6) throw new Refused('This is too much at once.');
+  try { return Object(JSON.parse(s || '{}')); } catch { throw new Refused('This is not valid JSON.'); }
+}
+
+const server = createServer(async (req, res) => {
+  const send = (status, type, content, headers = {}) => res.writeHead(status, { 'content-type': type + '; charset=utf-8', 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off', 'cross-origin-opener-policy': 'same-origin', ...headers }).end(content);
+  const reply = (status, value, headers) => send(status, 'application/json', JSON.stringify(value ?? {}), headers);
+  try {
+    const path = req.url.split('?')[0];
+    if (req.method === 'GET' && own(FILES, path)) return send(200, ...FILES[path], { 'content-security-policy': SHELL });
+    const me = signedIn(req);
+    if (req.method === 'GET') {
+      if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
+      const [csp, html] = page(openable(me, Number(path.slice(5))));
+      return send(200, 'text/html', html, { 'content-security-policy': csp });
+    }
+    // Browsers send this header with every request from a page, and no page can fake it.
+    if (req.method !== 'POST' || req.headers['sec-fetch-site'] !== 'same-origin') return reply(403, { error: 'Only the app itself can do this.' });
+    const sent = await body(req);
+    if (path === '/join') {
+      const link = one('SELECT * FROM session WHERE hash=? AND link=1 AND expires>?', hash(sent.token), Date.now());
+      if (!link) throw new Refused('This link has been used already or is too old. Ask the owner for a new one.');
+      if (sent.look) return reply(200, { name: user(link.user).name });
+      run('DELETE FROM session WHERE hash=?', link.hash);
+      return reply(200, {}, { 'set-cookie': `${cookie(req)}=${token(link.user, 0, SESSION)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION / 1000}${local(req) ? '' : '; Secure'}` });
+    }
+    if (!me) return reply(401, { error: 'Sign in first.' });
+    const name = path.slice(1), privileged = own(owners, name), act = privileged ?? own(api, name);
+    if (!act) return reply(404, { error: 'Not found' });
+    if (privileged && !isOwner(me)) throw new Refused('Only an owner can do this.');
+    const result = act(me, sent);
+    if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? result?.user), JSON.stringify(sent));
+    reply(200, result);
+  } catch (e) {
+    if (!(e instanceof Refused)) console.error(e);
+    reply(e instanceof Refused ? 400 : 500, { error: e instanceof Refused ? e.message : 'Something went wrong on the server.' });
+  }
+});
+
+// ---- Start
+
+const first = !one('SELECT 1 FROM user');
+if (first) {
+  addUser('Owner', ['owner']);
+  run('INSERT INTO live VALUES(?,?,?)', addVersion({ request: '', state: 'done', app: JSON.stringify(EMPTY) }), null, new Date().toISOString());
+}
+const port = Number(process.env.PORT ?? 3000);
+const invite = port => console.log(`Sign in as the owner (works once, within an hour): http://localhost:${port}/#join=${token(people().find(isOwner).id, 1, 60 * MINUTE)}`);
+// `node server.js link` prints a new link for an owner who lost theirs. Whoever can run it can read the database anyway.
+if (process.argv[2] === 'link') invite(port);
+else {
+  for (const v of all(`SELECT id FROM version WHERE state='building'`)) build(v.id);
+  server.listen(port, process.env.HOST ?? '127.0.0.1', () => {
+    console.log(`Running at http://localhost:${server.address().port}`);
+    if (first) invite(server.address().port);
+  });
+}

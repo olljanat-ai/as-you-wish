@@ -1,0 +1,151 @@
+// The access language. A rule is plain data: it always terminates, and it can be read back as a sentence.
+//   who, not   "everyone" | "role:<role>" | path to a person: "by" (who added it), "assignee", "project.members"
+//   when, to   {field: [values it may have before / after]}   null = empty, "me" = the person acting
+//   set        [fields that may change]; left out = all
+// Nothing is allowed unless a rule allows it. One matching rule is enough.
+
+export class Refused extends Error {}
+
+export const SYSTEM = ['id', 'kind', 'by', 'at', 'rev'];
+const OPS = { read: 'see', create: 'add', update: 'change', delete: 'delete' };
+const PARTS = { read: ['when'], create: ['set', 'to'], update: ['when', 'set', 'to'], delete: ['when'] };
+
+export const own = (o, k) => (o != null && Object.hasOwn(o, k) ? o[k] : undefined);
+export const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const words = name => name.replaceAll('_', ' ');
+const list = (a, word = 'or') => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} ${word} ${a.at(-1)}`);
+// Date.parse accepts 31 February, so compare with what the date turns into.
+const instant = v => (typeof v === 'string' && !isNaN(new Date(v)) ? new Date(v).toISOString() : '');
+
+const LONG = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft ' + 'and so on '.repeat(20);
+const day = i => ['1999-12-31', '2024-02-29', '2099-01-01'][i] ?? new Date(Date.now() + (i - 3) * 864e5).toISOString().slice(0, 10);
+// type: [is this value right?, what it is in words, the i-th made-up value]
+const TYPES = {
+  text: [(v, f) => typeof v === 'string' && v.length <= (f.max ?? 2000), f => `text up to ${f.max ?? 2000} characters`,
+    (f, i) => `${i} ${['ä', LONG, `<b>"x"</b> & 'y'`, '=1+1'][i % 4]}`.slice(0, f.max ?? 2000)],
+  number: [(v, f) => Number.isFinite(v) && v >= (f.min ?? -Infinity) && v <= (f.max ?? Infinity),
+    f => 'a number' + (f.min != null ? ` from ${f.min}` : '') + (f.max != null ? ` up to ${f.max}` : ''),
+    (f, i) => Math.min(Math.max([f.min ?? -1234567.89, f.max ?? 1234567.89, i / 10][i % 3], f.min ?? -Infinity), f.max ?? Infinity)],
+  bool: [v => typeof v === 'boolean', () => 'yes or no', (f, i) => i % 2 === 1],
+  date: [v => typeof v === 'string' && v.length === 10 && instant(v).startsWith(v), () => 'a day', (f, i) => day(i)],
+  time: [v => instant(v) === v, () => 'a day and time', (f, i) => `${day(i)}T23:59:59.999Z`],
+  choice: [(v, f) => f.of.includes(v), f => list(f.of), (f, i) => f.of[i % f.of.length]],
+  person: [(v, f, find) => find.person(v), () => 'a person', (f, i, people) => people[(i + 1) % people.length].id],
+  people: [(v, f, find) => Array.isArray(v) && v.length <= 1000 && v.every(find.person), () => 'people', (f, i, people) => people.slice(-1 - i).map(p => p.id)],
+  ref: [(v, f, find) => find.record(f.to, v), f => `${/^[aeiou]/.test(f.to) ? 'an' : 'a'} ${words(f.to)} you can see`, (f, i) => `${f.to}-${(i + 5) % 6}`], // the one before, so that records of one kind never form a circle
+};
+
+export function checkValue(def, name, v, find) {
+  const f = def.fields[name];
+  if (v == null) { if (f.required) throw new Refused(`"${name}" cannot be empty.`); }
+  else if (!TYPES[f.type][0](v, f, find)) throw new Refused(`"${name}" must be ${TYPES[f.type][1](f)}.`);
+}
+
+const is = (who, me, rec, get) => {
+  if (who === 'everyone') return true;
+  if (who.startsWith('role:')) return me.roles.includes(who.slice(5));
+  const path = who.split('.'), last = path.pop();
+  for (const step of path) rec = rec?.[step] && get(rec[step]);
+  return [rec?.[last]].flat().includes(me.id);
+};
+const holds = (cond, rec, me, def) => Object.entries(cond ?? {}).every(([f, values]) =>
+  values.some(v => same(v === 'me' && def.fields[f].type === 'person' ? me.id : v, rec[f])));
+
+export const allows = (def, op, me, old, next, get) => (def[op] ?? []).some(r =>
+  is(r.who, me, old ?? next, get) && !(r.not && is(r.not, me, old ?? next, get))
+  // Authority that comes from another record must also hold where the record is being moved to.
+  && !(op === 'update' && r.who.includes('.') && !is(r.who, me, next, get))
+  && holds(r.when, old, me, def) && holds(r.to, next, me, def)
+  && (!r.set || Object.keys(def.fields).every(f => r.set.includes(f) || same(old?.[f], next[f]))));
+
+// Everything wrong with a model. Unknown words are errors: a misspelt condition must not silently widen access.
+export function problems(model) {
+  const bad = [];
+  const name = n => /^[a-z][a-zA-Z0-9_]{0,39}$/.test(n) && !(n in {});
+  const shape = (o, keys, at) => {
+    if (o === null || typeof o !== 'object' || Array.isArray(o)) return bad.push(`${at}: must be an object`), false;
+    for (const k of Object.keys(o)) if (keys && !keys.includes(k)) bad.push(`${at}: "${k}" does not exist, use only ${keys.join(', ')}`);
+    return true;
+  };
+  if (!shape(model, ['name', 'lang', 'roles', 'kinds'], 'model')) return bad;
+  if (typeof model.name !== 'string' || !model.name || model.name.length > 60) bad.push('model.name: must be a short text');
+  if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(model.lang)) bad.push('model.lang: must be a language code such as "en"');
+  if (!Array.isArray(model.roles) || !model.roles.every(r => name(r) && !['owner', 'member', 'other'].includes(r)))
+    bad.push('model.roles: must be a list of names; owner, member and other always exist');
+  if (!shape(model.kinds, null, 'model.kinds')) return bad;
+  for (const [kind, def] of Object.entries(model.kinds)) {
+    if (!name(kind)) bad.push(`${kind}: is not a valid name`);
+    if (!shape(def, ['fields', ...Object.keys(OPS), 'unique'], kind) || !shape(def.fields, null, `${kind}.fields`)) continue;
+    for (const [f, d] of Object.entries(def.fields)) {
+      const at = `${kind}.${f}`;
+      if (!name(f) || SYSTEM.includes(f)) bad.push(`${at}: is not a valid name`);
+      if (!shape(d, ['type', 'required', 'min', 'max', 'of', 'to'], at)) continue;
+      if (!own(TYPES, d.type)) bad.push(`${at}: type must be ${list(Object.keys(TYPES))}`);
+      if (d.type === 'choice' && !(Array.isArray(d.of) && d.of.length && d.of.every(v => v && typeof v === 'string'))) bad.push(`${at}: "of" must list the choices`);
+      if (d.type === 'ref' && !own(model.kinds, d.to)) bad.push(`${at}: "to" must name a kind`);
+      if (![d.min, d.max].every(n => n === undefined || Number.isFinite(n))) bad.push(`${at}: min and max must be numbers`);
+      if (![undefined, true, false].includes(d.required)) bad.push(`${at}: required must be true or false`);
+    }
+  }
+  if (bad.length) return bad;
+
+  const who = (w, kind) => {
+    if (w === 'everyone' || ['owner', ...model.roles].some(r => w === 'role:' + r)) return true;
+    const path = String(w).split('.'), last = path.pop();
+    for (const step of path) { const f = own(model.kinds[kind].fields, step); if (f?.type !== 'ref') return false; kind = f.to; }
+    return last === 'by' || ['person', 'people'].includes(own(model.kinds[kind].fields, last)?.type);
+  };
+  for (const [kind, def] of Object.entries(model.kinds)) {
+    const constant = (f, v) => v === null || (f.type === 'person' ? v === 'me' : !['people', 'ref'].includes(f.type) && TYPES[f.type][0](v, f));
+    for (const op of Object.keys(OPS)) {
+      if (!Array.isArray(def[op] ?? [])) { bad.push(`${kind}.${op}: must be a list of rules`); continue; }
+      for (const [i, r] of (def[op] ?? []).entries()) {
+        const at = `${kind}.${op}[${i}]`;
+        if (!shape(r, ['who', 'not', ...PARTS[op]], at)) continue;
+        for (const k of ['who', 'not']) if ((k === 'who' || r.not !== undefined) && !who(r[k], kind))
+          bad.push(`${at}.${k}: must be "everyone", "role:<role>", or a path that ends in a person field or "by"`);
+        for (const k of ['when', 'to']) if (r[k] !== undefined && shape(r[k], Object.keys(def.fields), `${at}.${k}`))
+          for (const [f, vs] of Object.entries(r[k])) if (own(def.fields, f) && !(Array.isArray(vs) && vs.length && vs.every(v => constant(def.fields[f], v))))
+            bad.push(`${at}.${k}.${f}: must be a list of values this field can have`);
+        if (r.set !== undefined && !(Array.isArray(r.set) && r.set.length && r.set.every(f => own(def.fields, f)))) bad.push(`${at}.set: must be a list of fields`);
+      }
+    }
+    if (!Array.isArray(def.unique ?? []) || !(def.unique ?? []).every(u => Array.isArray(u) && u.length && u.every(f => f === 'by' || own(def.fields, f))))
+      bad.push(`${kind}.unique: must be a list of lists of fields`);
+  }
+  return bad;
+}
+
+// The model as sentences. This is what an owner approves, so it is made from the rules, never from what the AI says about them.
+export function facts(model) {
+  const people = w => (w === 'everyone' ? 'everyone' : w.startsWith('role:') ? `anyone with the role ${words(w.slice(5))}`
+    : w === 'by' ? 'the person who added it' : `whoever is in “${w.split('.').map(words).join(' → ')}”`);
+  const value = (f, v) => (v === null ? 'empty' : v === true ? 'yes' : v === false ? 'no' : f.type === 'person' ? 'themselves' : `“${v}”`);
+  return Object.entries(model.kinds).flatMap(([kind, def]) => {
+    const cond = (c, before, after) => Object.entries(c ?? {}).map(([f, vs]) => `${before} ${words(f)}${after} ${list(vs.map(v => value(def.fields[f], v)))}`);
+    return [
+      `${words(kind)} keeps ${list(Object.entries(def.fields).map(([f, d]) => `${words(f)} (${TYPES[d.type][1](d)})`), 'and')}.`,
+      ...Object.keys(OPS).flatMap(op => (def[op] ?? []).map(r => [
+        `${words(kind)}: ${people(r.who)} can ${OPS[op]} ${r.set ? (op === 'create' ? 'it with only ' : '') + list(r.set.map(words), 'and') : 'it'}`,
+        ...cond(r.when, 'when', ' is'), ...(op === 'create' ? cond(r.to, 'with', '') : cond(r.to, 'setting', ' to')), ...(r.not ? [`but not ${people(r.not)}`] : []),
+      ].join(', ') + '.')),
+      ...(def.unique ?? []).map(u => `${words(kind)}: no two can have the same ${list(u.map(f => (f === 'by' ? 'person who added it' : words(f))), 'and')}.`),
+    ];
+  });
+}
+
+// Made-up records to try a version on. What the rules let people save, someone will: so these have the longest, the oldest and the strangest of everything.
+// A field is empty in some of them unless every version so far required it, and a record that could be deleted has been. Whatever would break on
+// real records should break here first, because this is what the AI may be told about.
+export function samples(model, past, people) {
+  const ever = kind => [model, ...past].map(m => own(m.kinds, kind)).filter(Boolean);
+  return Object.entries(model.kinds).flatMap(([kind, def]) => {
+    const fields = Object.entries(def.fields).map(([f, d]) => {
+      const all = ever(kind).map(k => own(k.fields, f));
+      return [f, { ...d, required: all.every(x => x?.required), of: [...new Set(all.flatMap(x => x?.of ?? []))], gone: d.to && ever(d.to).some(k => k.delete?.length) }];
+    });
+    const value = (d, i, j) => (!d.required && (!i || (i > 1 && (i + j) % 3 === 0)) ? null : d.gone && i === 4 ? 'deleted' : TYPES[d.type][2](d, i, people));
+    return Array.from({ length: Math.min(20, Math.max(6, ...fields.map(([, d]) => d.of.length))) }, (_, i) => ({ id: `${kind}-${i}`, kind, by: people[i % people.length].id,
+      at: new Date(Date.now() - i * 4e9).toISOString(), rev: 1, data: JSON.stringify(Object.fromEntries(fields.map(([f, d], j) => [f, value(d, i, j)]))) }));
+  });
+}

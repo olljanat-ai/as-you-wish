@@ -1,0 +1,292 @@
+// The part of the page people can trust: signing in, asking for changes and sharing them. Code written by the AI runs in a
+// locked frame inside it. That code can only send messages, and everything it may ask for is in `serve` below.
+
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k || k === 0)); return e; };
+const button = (text, act, key) => el('button', { type: 'button', textContent: text, className: key ? 'key' : '', onclick: () => attempt(act) });
+const attempt = async act => { try { await act(); } catch (e) { $('panel').close(); notice = e.message; } await update(); };
+
+let state, shown, trying, testing, stuck, sharing, notice, link, fetching, disturbed = 0, touched = 0;
+const links = {};
+
+async function call(fn, sent = {}) {
+  let res, got;
+  try { res = await fetch('/' + fn, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent) }); got = await res.json(); } catch { disturbed = Date.now(); throw new Error('There is no connection right now.'); }
+  if (!res.ok) throw Object.assign(new Error(got.error), { status: res.status });
+  return got;
+}
+
+// Code that never ends can freeze this page too. So while a version opens or is being tried out, it is noted down for as long as this page is alive.
+// A page that finds an old note when it opens knows which version froze.
+let opened = 0;
+const beat = () => {
+  const risky = testing ?? (Date.now() - opened < 3000 && (trying ?? shown)?.version);
+  if (risky && !document.hidden) localStorage.running = `${Date.now()} ${risky}`; else delete localStorage.running;
+};
+const [at, last, onReal] = (localStorage.running ?? '').split(' ');
+let froze = Date.now() - at > 2500 ? Number(last) : 0;
+
+// ---- Frames
+
+// The AI must not see people's records. What comes out of a version that runs on them could carry them along, however its code is written.
+// So all of it goes through here, and what is left is one of these phrases and the number of a line in the script.
+const PHRASES = ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'the script did not start', 'this has no label or aria-label', 'the page is wider than the screen', 'not possible here', 'only work right after a click'];
+const safe = text => (PHRASES.find(p => String(text).includes(p)) ?? 'an error') + (/ in line \d{1,4} of the script/.exec(text)?.[0] ?? '');
+
+// mode: 'use' by a person, 'idle' to see what it does by itself, 'driven' by a check. `made`: it only gets made-up records.
+function mount(box, version, { me, people, on, mode = 'use', made }) {
+  const frame = el('iframe', { title: state.name, src: `/app/${version}` });
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+  const { port1: port, port2 } = new MessageChannel();
+  const it = { version, frame, roles: String(me.roles), dirty: false, tick: 0, send: m => port.postMessage(m), close: () => { port.close(); frame.remove(); },
+    run: steps => new Promise(done => { it.done = done; port.postMessage({ steps }); setTimeout(done, 60000, 'it did not finish within a minute'); }) };
+  // Nothing happens to people's data unless a person is doing something in the app, however its code is written. Browsers let a click count
+  // for 5 seconds and for the whole page, so one on the buttons around the app must not help a version that has just opened.
+  const acting = () => {
+    const person = navigator.userActivation.isActive && (document.activeElement === frame || Date.now() - touched > 5000);
+    if (mode !== 'driven' && (mode === 'idle' || !person)) throw Object.assign(new Error('saving, removing, downloading and opening links only work right after a click or a key press'), { fault: true });
+  };
+  const serve = {
+    list: async kind => { const { tick, ...got } = await call('list', { kind, on }); it.tick = tick; return got; },
+    save: async (kind, record) => { acting(); const saved = await call('save', { kind, record, on }); it.dirty = false; return saved; },
+    remove: async (kind, id) => { acting(); await call('remove', { kind, id, on }); },
+    download: async (name, text) => {
+      acting();
+      if (mode !== 'use') return;
+      name = /\.(csv|txt|json|md|ics|vcf)$/i.test(name) ? String(name) : name + '.txt';
+      const href = URL.createObjectURL(new Blob([/csv$/i.test(name) ? '\ufeff' : '', String(text)])); // Excel needs the mark to read ä and €
+      el('a', { href, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    },
+    // A link could carry data away, so the person sees all of it first and opens it from here.
+    open: async href => {
+      acting();
+      const url = new URL(href);
+      if (mode === 'use' && ['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol)) { link = url.href; news(); }
+    },
+    dirty: () => { it.dirty = true; },
+    error: text => { if (it === shown) it.error = safe(text); },
+    done: problem => it.done?.(problem && (made ? String(problem) : safe(problem))),
+  };
+  port.onmessage = async ({ data: { n, fn, args = [] } }) => {
+    if (!Object.hasOwn(serve, fn)) return;
+    try { const value = await serve[fn](...args); if (n) port.postMessage({ n, value }); } catch (e) { if (n) port.postMessage({ n, error: e.message, fault: e.fault }); }
+  };
+  frame.addEventListener('load', () => frame.contentWindow.postMessage({ me, people }, '*', [port2]), { once: true });
+  box.append(frame);
+  return it;
+}
+
+function swap() {
+  const old = shown;
+  shown = mount($('stage'), state.version, state);
+  if (froze === state.version) froze = 0;
+  opened = Date.now();
+  beat();
+  if (old) shown.frame.addEventListener('load', old.close, { once: true });
+}
+
+// Tries a version the way people will use it: opens it as everyone it knows on made-up records, and runs every check from the beginning.
+// The AI gets to know what went wrong there. Only if nothing did, it is opened on a copy of today's records. What goes wrong then is `real`, and not for the AI.
+// The browser that does this belongs to the person who would suffer if it was done badly.
+// shortcut: one check after another; run a few at a time when an app has so many that people notice
+async function check(version) {
+  const bad = [], box = $('preview');
+  const visit = async (label, steps, who) => {
+    const it = mount(box, version, who), from = Date.now(), problem = await it.run(steps);
+    it.close();
+    if (problem && disturbed >= from) throw new Error('Trying it out was interrupted. Try again.'); // not the app's fault
+    if (problem) bad.push(`${label}: ${problem}`);
+    return !problem;
+  };
+  testing = version;
+  beat();
+  box.hidden = false;
+  try {
+    const made = await call('copy', { version, filled: true });
+    for (const me of made.people.filter(p => !p.gone && p.id !== 'other')) await visit(`With made-up records, as ${me.id}`, [], { me, people: made.people, on: { id: made.id, as: me.id }, mode: 'idle', made: true });
+    for (const [name, steps] of Object.entries(made.checks)) {
+      const { id, people } = await call('copy', { version });
+      let as = 'member', part = [];
+      for (const step of [...steps, ['as']]) {
+        if (step[0] !== 'as') { part.push(step); continue; }
+        if (part.length && !await visit(`Check "${name}", as ${as}`, part, { me: people.find(p => p.id === as), people, on: { id, as }, mode: 'driven', made: true })) break;
+        [as, part] = [step[1], []];
+      }
+    }
+    if (bad.length) return { bad };
+    testing = `${version} real`;
+    beat();
+    await visit('With real records', [], { ...state, on: { id: (await call('copy', { version, real: true })).id }, mode: 'idle' });
+    return { bad, real: bad.length > 0 };
+  } finally { testing = null; box.hidden = true; beat(); }
+}
+
+async function share(version) {
+  if (testing) throw new Error('Another version is being tried out right now. Try again in a moment.');
+  $('panel').close();
+  sharing = true;
+  say('Trying it once more before everyone gets it.');
+  try {
+    const { bad } = await check(version);
+    if (bad.length) throw new Error(`Not shared, because it did not pass: ${bad[0]}`);
+    await call('share', { version });
+    leave();
+    notice = 'Everyone has this version now. You can go back under Manage.';
+  } finally { sharing = false; }
+}
+const leave = () => { trying?.close(); trying = null; $('stage').classList.remove('copy'); };
+async function tryOut({ version, name }) {
+  leave();
+  const { id } = await call('copy', { version, real: true });
+  trying = Object.assign(mount($('stage'), version, { ...state, on: { id } }), { name });
+  opened = Date.now();
+  beat();
+  $('stage').classList.add('copy');
+  $('panel').close();
+}
+
+// ---- What is going on, in one line
+
+function say(text = '', ...actions) {
+  $('timer').textContent = '';
+  const key = text + actions.map(a => a && a.textContent);
+  if (say.key === key) return; // leave it alone, so that it is read out once and keeps the focus. So buttons must look up what they act on when clicked.
+  say.key = key;
+  $('said').textContent = text;
+  $('actions').replaceChildren(...actions.filter(Boolean));
+}
+
+// Puts words into the request box instead of sending them: only the person knows what they were doing, and they see what the AI will get.
+const suggest = text => { $('request').value = text; $('request').focus(); };
+
+function news() {
+  const { job, result, owner, personal, version, queued } = state, named = x => { const wish = x.request.split('\n').at(-1); return `“${wish.length > 70 ? wish.slice(0, 70) + '…' : wish}”`; };
+  const only = owner ? 'Only you have this version so far.' : 'Only you have this version until the owner shares it.';
+  const own = personal ? [button('Undo', () => call('undo')), owner && button('Share…', () => $('panel').showModal(), true)] : [];
+  if (sharing) return;
+  if (notice) return say(notice, button('OK', () => { notice = null; }));
+  if (link) return say(`The app wants to open ${link}`, el('a', { className: 'key', href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
+  if (trying) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
+  if (!shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
+  if (shown.error) return say('Something went wrong in the app.', button('Ask for a fix', () => { suggest(`This went wrong in the app: ${shown.error}\nIt happened when I `); shown.error = null; }), button('OK', () => { shown.error = null; }));
+  if (shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
+  if (result) {
+    const ok = button('OK', () => call('ok', { id: state.result.id })), again = button('Try again', () => call('again', { id: state.result.id }), true);
+    if (result.state === 'done') return say(personal ? `${result.note} ${only}` : result.note, ok, ...own);
+    if (result.state === 'answered') return say(result.note, ok);
+    if (result.state === 'declined') return say(`The owner did not take ${named(result)}. You are back on the version everyone has.`, ok);
+    return say((result.update ? 'Your version could not be brought up to date with what everyone has, so you still have the old one. ' : `${named(result)} was not done, and nothing has changed. `) + result.note, again, ok);
+  }
+  if (job && stuck?.draft === job.draft) return say(`${named(job)} works with made-up records, but not with yours. The AI never sees yours. May it be told only this? “${stuck.problem}”`,
+    button('Tell the AI', () => call('checked', { ...stuck, failures: [stuck.problem] }), true), button('Drop it', () => call('checked', { ...stuck, failures: [], stop: true })));
+  if (job?.state === 'building') {
+    say((job.update ? 'Bringing your version up to date with what everyone has.' : `${job.again ? 'Fixing a problem found while trying out' : 'Working on'} ${named(job)}. You can keep using the app.`) + (queued ? ` ${queued} more after this.` : ''));
+    return void ($('timer').textContent = `${job.seconds} s`);
+  }
+  if (job) return say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`);
+  if (personal) return say(only, ...own);
+  say();
+}
+
+// ---- You, and for owners everything else
+
+function panel() {
+  const o = state.owner, key = JSON.stringify([o, links, state.me]), others = o && o.waiting.filter(w => w.user !== state.me.id).length;
+  $('manage').textContent = !o ? state.me.name : others ? `Manage (${others} waiting)` : 'Manage';
+  if (panel.key === key || document.activeElement?.matches('dialog input:not([type=checkbox])')) return;
+  panel.key = key;
+  $('title').textContent = o ? 'Manage' : state.me.name;
+  const you = [el('p', { textContent: `You are signed in as ${state.me.name}.` }), button('Sign out', () => confirm('Sign out on all your devices? To come back you need a new link from an owner.') && call('leave'))];
+  if (!o) return $('content').replaceChildren(...you);
+
+  const lines = (list, cls, sign) => list.map(t => el('li', { className: cls, textContent: `${sign} ${t}` }));
+  const more = (title, list) => list.length > 0 && el('details', {}, el('summary', { textContent: title }), el('ul', {}, list));
+  const changes = (w, pick) => [...lines(w.added.filter(pick), 'added', 'New:'), ...lines(w.removed.filter(pick), 'removed', 'No longer:')], isCheck = t => t.startsWith('Checked: ');
+  const waiting = w => {
+    const access = changes(w, t => !isCheck(t));
+    return el('article', {}, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
+      more('Problems their browser reported to the AI', w.reports.map(r => el('li', { textContent: r }))),
+      el('p', { className: 'dim', textContent: `The AI says: ${w.note}` }),
+      w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
+        w.early.length > 0 && el('p', { textContent: `Something is stored under these new names already, and it may have been put there under other rules: ${w.early.join(', ')}. Try it on a copy to see it.` }),
+        more('What changes in what is checked', changes(w, isCheck))]
+        : el('p', { textContent: `The version everyone has is newer. This is brought up to date when ${w.name} has the app open.` }),
+      el('div', { className: 'row' }, w.ready && [button('Try it on a copy', () => tryOut(w)), button('Share with everyone', () => share(w.version), true)], button('Decline', () => call('decline', { user: w.user }))));
+  };
+  const person = p => el('article', { ariaLabel: p.name }, el('div', { className: 'row' },
+    el('input', { value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
+    o.roles.map(r => el('label', {}, el('input', { type: 'checkbox', checked: p.roles.includes(r),
+      onchange: e => attempt(() => call('roles', { user: p.id, roles: e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r) })).then(() => { panel.key = null; }) }), r))),
+    el('div', { className: 'row' }, button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
+      p.id !== state.me.id && [button('Sign out', () => call('signout', { user: p.id })), button('Remove', () => confirm(`Remove ${p.name}? What they have added stays.`) && call('dismiss', { user: p.id }))]),
+    links[p.id] && el('label', {}, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
+  const invite = el('form', { className: 'row', onsubmit: e => { e.preventDefault(); const name = e.target.elements.who.value; e.target.reset(); document.activeElement.blur();
+    attempt(async () => { const { link, user } = await call('invite', { name }); links[user] = `${location.origin}/#join=${link}`; }); } },
+    el('input', { name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { textContent: 'Invite' }));
+  const past = (h, i) => el('li', {}, el('div', { className: 'row' }, el('span', { textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}: ${h.requests.join(' / ') || (h.by ? 'went back to an earlier version' : 'the empty app')}` }),
+    i > 0 && button('Go back to this', () => call('share', { version: h.version }))));
+  $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
+    el('h2', { textContent: 'People' }), ...o.people.map(person), invite, el('h2', { textContent: 'What everyone has had' }), el('ol', { reversed: true }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
+}
+
+// ---- Keeping up
+
+async function update() {
+  if (fetching || document.hidden) return;
+  fetching = true;
+  try { state = await call('state'); } catch (e) { if (e.status === 401) return signIn(); if (state) say(e.message); return; } finally { fetching = false; }
+  document.title = state.name;
+  if (!trying) {
+    const stale = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles);
+    if (stale && froze !== state.version && !(shown && (shown.dirty || document.activeElement === shown.frame))) swap();
+    else if (shown?.tick && shown.tick !== state.tick) { shown.tick = state.tick; shown.send({ changed: true }); }
+  }
+  news();
+  panel();
+  const { job } = state;
+  if (job?.state !== 'checking' || testing || trying || stuck?.draft === job.draft) return;
+  let tried;
+  try { tried = froze === job.id ? { bad: [`${onReal ? 'With real records: ' : ''}it froze the browser: something in it never ends, or takes far too long`], real: onReal } : await check(job.id); } catch (e) { if (e.status) notice = e.message; return; }
+  froze = 0;
+  const { id, draft } = job;
+  if (tried.real) { stuck = { id, draft, problem: tried.bad[0] }; return news(); }
+  await attempt(() => call('checked', { id, draft, failures: tried.bad }));
+}
+
+async function signIn() {
+  clearInterval(timer);
+  shown = trying = null;
+  $('panel').close();
+  document.querySelector('footer').hidden = true;
+  const token = location.hash.match(/^#join=(.+)/)?.[1], said = el('p', { role: 'alert' });
+  let name;
+  try { name = token && (await call('join', { token, look: true })).name; } catch (e) { said.textContent = e.message; }
+  $('stage').replaceChildren(el('form', { onsubmit: async e => {
+    e.preventDefault();
+    try { await call('join', { token }); location.replace('/'); } catch (e) { said.textContent = e.message; }
+  } }, el('h1', { textContent: name ? `Hello ${name}` : 'Sign in' }), el('p', { textContent: name ? `This link signs you in as ${name} on this device.` : 'Open the sign-in link you got. If you have none, ask the owner for a new one.' }),
+    name && el('button', { className: 'key', textContent: 'Continue' }), said));
+}
+
+$('ask').onsubmit = e => {
+  e.preventDefault();
+  attempt(async () => {
+    const request = $('request').value, { stored } = await call('ask', { request });
+    if (stored) {
+      if (!confirm(`The AI will read this, and it contains what is stored in the app: ${stored.map(s => `“${s}”`).join(', ')}. Send it anyway?`)) return;
+      await call('ask', { request, sure: true });
+    }
+    $('request').value = '';
+    notice = null;
+    if (['done', 'answered'].includes(state.result?.state)) await call('ok', { id: state.result.id }); // they have read it, and now want to see what happens to this
+  });
+};
+$('request').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); } };
+$('manage').onclick = () => $('panel').showModal();
+document.addEventListener('visibilitychange', () => { disturbed = Date.now(); beat(); update(); }); // browsers slow down pages in the background, so what was being checked may have failed for that reason
+addEventListener('pagehide', () => { delete localStorage.running; });
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { touched = Date.now(); }, true);
+setInterval(beat, 1000);
+const timer = setInterval(update, 1500);
+if (location.hash.startsWith('#join=')) signIn(); else update();
