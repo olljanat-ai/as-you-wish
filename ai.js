@@ -5,12 +5,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import { readFileSync } from 'node:fs';
 import { Refused, own, problems, same } from './rules.js';
 import { mismatch } from './sources.js';
+import { usesTailwind } from './tailwind.js';
 
 export const PROMPT = readFileSync(new URL('prompt.md', import.meta.url), 'utf8');
 export const EMPTY = {
   model: { name: 'New app', lang: 'en', roles: [], kinds: {} }, js: '', checks: {},
-  page: `<style>:root{color-scheme:light dark;font:18px/1.5 system-ui,sans-serif}body{display:grid;place-content:center;min-height:90vh;margin:0;padding:1rem;text-align:center}p{max-width:34rem}</style>
-<h1>What should this app do?</h1><p>Describe it in the box below: who uses it, what they do with it, and what must never happen. You can use the first version in a minute or two, and change it whenever you get a new idea.</p>`,
+  page: `<body class="grid min-h-dvh place-content-center justify-items-center gap-4 bg-white p-4 text-center text-lg text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+<h1 class="text-3xl font-bold">What should this app do?</h1><p class="max-w-xl">Describe it in the box below: who uses it, what they do with it, and what must never happen. You can use the first version in a minute or two, and change it whenever you get a new idea.</p>`,
 };
 
 const block = (tag, body) => `<${tag}>\n${body}\n</${tag}>`;
@@ -78,6 +79,7 @@ export function review(app, base, mine, theirs, sources = {}) {
     if (reserved.includes(n)) bad.push(`model: the name ${n} is taken, choose another`);
     else if (used.has(n) && used.get(n) !== type) bad.push(`model: ${n} has been ${used.get(n)} before and cannot become ${type}, choose another name`);
   }
+  if (usesTailwind(base.page) && !usesTailwind(app.page)) bad.push('page: it must begin with <body class="…">, or its Tailwind classes do nothing');
   if (JSON.stringify(app).length > 5e5) bad.push('the app is too large');
   for (const [name, steps] of Object.entries(app.checks)) {
     if (!Array.isArray(steps) || !steps.every(s => Array.isArray(s) && own(WORDS, s[0]) === s.length && s.every(w => typeof w === 'string'))) bad.push(`check "${name}": every step must be one of ${Object.keys(WORDS).join(', ')} with its texts`);

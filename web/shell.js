@@ -3,7 +3,8 @@
 
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.flat().filter(k => k || k === 0)); return e; };
-const button = (text, act, key) => el('button', { type: 'button', textContent: text, className: key ? 'key' : '', onclick: () => attempt(act) });
+const ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2', KEY = 'border-key bg-key text-on-key', LINK = `rounded-lg border px-3 py-1.5 ${KEY}`, LABEL = 'inline-flex flex-wrap items-center gap-1.5';
+const button = (text, act, key) => el('button', { type: 'button', textContent: text, className: key ? KEY : '', onclick: () => attempt(act) });
 const attempt = async act => { try { await act(); } catch (e) { $('panel').close(); notice = e.message; } await update(); };
 
 let state, shown, trying, testing, stuck, sharing, notice, link, fetching, disturbed = 0, touched = 0;
@@ -168,7 +169,7 @@ function news() {
   const own = personal ? [button('Undo', () => call('undo')), owner && button('Share…', () => $('panel').showModal(), true)] : [];
   if (sharing) return;
   if (notice) return say(notice, button('OK', () => { notice = null; }));
-  if (link) return say(`The app wants to open ${link}`, el('a', { className: 'key', href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
+  if (link) return say(`The app wants to open ${link}`, el('a', { className: LINK, href: link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open', onclick: () => setTimeout(() => { link = null; news(); }) }), button('Do not open', () => { link = null; }));
   if (trying) return say(`This is ${trying.name}'s version on a copy of the data. Nothing you do here is kept.`, button('Share with everyone', () => share(trying.version), true), button('Close', leave));
   if (!shown) return say('The app seems to have frozen here last time.', button('Open it anyway', swap), button('Ask for a fix', () => suggest('The app froze the browser when I ')), ...own);
   if (shown.version !== version) return say('A new version is ready.', button('Show it', swap, true));
@@ -205,39 +206,39 @@ function panel() {
 
   const lines = (list, cls, sign) => list.map(t => el('li', { className: cls, textContent: `${sign} ${t}` }));
   const more = (title, list) => list.length > 0 && el('details', {}, el('summary', { textContent: title }), el('ul', {}, list));
-  const changes = (w, pick) => [...lines(w.added.filter(pick), 'added', 'New:'), ...lines(w.removed.filter(pick), 'removed', 'No longer:')], isCheck = t => t.startsWith('Checked: ');
+  const changes = (w, pick) => [...lines(w.added.filter(pick), 'text-good', 'New:'), ...lines(w.removed.filter(pick), 'text-bad', 'No longer:')], isCheck = t => t.startsWith('Checked: ');
   const waiting = w => {
     const access = changes(w, t => !isCheck(t));
     return el('article', {}, el('h3', { textContent: w.user === state.me.id ? 'You asked' : `${w.name} asked` }), w.requests.map(r => el('blockquote', { textContent: r })),
       more('Problems their browser reported to the AI', w.reports.map(r => el('li', { textContent: r }))),
-      el('p', { className: 'dim', textContent: `The AI says: ${w.note}` }),
+      el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}` }),
       w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
         w.early.length > 0 && el('p', { textContent: `Something is stored under these new names already, and it may have been put there under other rules: ${w.early.join(', ')}. Try it on a copy to see it.` }),
         more('What changes in what is checked', changes(w, isCheck))]
         : el('p', { textContent: `The version everyone has is newer. This is brought up to date when ${w.name} has the app open.` }),
-      el('div', { className: 'row' }, w.ready && [button('Try it on a copy', () => tryOut(w)), button('Share with everyone', () => share(w.version), true)], button('Decline', () => call('decline', { user: w.user }))));
+      el('div', { className: ROW }, w.ready && [button('Try it on a copy', () => tryOut(w)), button('Share with everyone', () => share(w.version), true)], button('Decline', () => call('decline', { user: w.user }))));
   };
-  const person = p => el('article', { ariaLabel: p.name }, el('div', { className: 'row' },
+  const person = p => el('article', { ariaLabel: p.name }, el('div', { className: ROW },
     el('input', { value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
-    o.roles.map(r => el('label', {}, el('input', { type: 'checkbox', checked: p.roles.includes(r),
+    o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', checked: p.roles.includes(r),
       onchange: e => attempt(() => call('roles', { user: p.id, roles: e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r) })).then(() => { panel.key = null; }) }), r))),
-    el('div', { className: 'row' }, !state.sso && button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
+    el('div', { className: ROW }, !state.sso && button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
       p.id !== state.me.id && [button('Sign out', () => call('signout', { user: p.id })), button('Remove', () => confirm(`Remove ${p.name}? What they have added stays.`) && call('dismiss', { user: p.id }))]),
-    links[p.id] && el('label', {}, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
-  const invite = el('form', { className: 'row', onsubmit: e => { e.preventDefault(); const name = e.target.elements.who.value; e.target.reset(); document.activeElement.blur();
+    links[p.id] && el('label', { className: LABEL }, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, className: 'w-full', value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
+  const invite = el('form', { className: ROW, onsubmit: e => { e.preventDefault(); const name = e.target.elements.who.value; e.target.reset(); document.activeElement.blur();
     attempt(async () => { const { link, user } = await call('invite', { name }); links[user] = `${location.origin}/#join=${link}`; }); } },
     el('input', { name: 'who', required: true, maxLength: 60, placeholder: 'Name', ariaLabel: 'Name of the person to invite' }), el('button', { textContent: 'Invite' }));
-  const past = (h, i) => el('li', {}, el('div', { className: 'row' }, el('span', { textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}: ${h.requests.join(' / ') || (h.by ? 'went back to an earlier version' : 'the empty app')}` }),
+  const past = (h, i) => el('li', {}, el('div', { className: ROW }, el('span', { textContent: `${new Date(h.at).toLocaleString()}${h.by ? `, ${h.by}` : ''}: ${h.requests.join(' / ') || (h.by ? 'went back to an earlier version' : 'the empty app')}` }),
     i > 0 && button('Go back to this', () => share(h.version, true))));
-  const wanted = w => el('article', {}, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'lines', textContent: `The AI says it needs: ${w.need}` }),
-    el('div', { className: 'row' }, button('It is connected, build it', () => call('connected', { version: w.version }), true), button('Do not connect', () => call('refuse', { version: w.version }))));
+  const wanted = w => el('article', {}, el('h3', { textContent: `${w.name} asked` }), el('blockquote', { textContent: w.request }), el('p', { className: 'whitespace-pre-line', textContent: `The AI says it needs: ${w.need}` }),
+    el('div', { className: ROW }, button('It is connected, build it', () => call('connected', { version: w.version }), true), button('Do not connect', () => call('refuse', { version: w.version }))));
   const source = s => el('li', {}, `${s.name}: ${s.about}. `, s.error ? el('strong', { textContent: `Could not be read: ${s.error}. ` }) : '', s.at ? `${s.rows} records, read ${new Date(s.at).toLocaleString()}` : 'Not read yet');
-  const from = o.git && el('p', { className: o.git.error ? '' : 'dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
-  $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
-    el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
-    o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'dim', textContent: 'Nothing is connected.' }),
-    el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'dim', textContent: 'People appear here when they have signed in with their company account.' })] : [invite]),
-    ...o.removed.map(p => el('div', { className: 'row' }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
+  const from = o.git && el('p', { className: o.git.error ? '' : 'text-dim', textContent: o.git.error ? `The latest version is not in Git yet: ${o.git.error}` : o.git.version ? `Version ${o.git.version} is in Git.` : 'Git gets the app when a version is shared.' });
+  $('content').replaceChildren(el('h2', { textContent: 'Waiting for you' }), ...(o.waiting.length ? o.waiting.map(waiting) : [el('p', { className: 'text-dim', textContent: 'Nothing. When someone asks for a change, it appears here.' })]),
+    el('h2', { textContent: 'Data from other systems' }), ...o.wanted.map(wanted), ...(o.wanted.length ? [el('p', { className: 'text-dim', textContent: 'To connect one, add a file to sources/ in the repository of this app and deploy the container again.' })] : []),
+    o.sources.length ? el('ul', {}, o.sources.map(source)) : el('p', { className: 'text-dim', textContent: 'Nothing is connected.' }),
+    el('h2', { textContent: 'People' }), ...o.people.map(person), ...(state.sso ? [el('p', { className: 'text-dim', textContent: 'People appear here when they have signed in with their company account.' })] : [invite]),
+    ...o.removed.map(p => el('div', { className: ROW }, el('span', { textContent: `${p.name} was removed.` }), button('Let back in', () => call('readmit', { user: p.id })))),
     el('h2', { textContent: 'What everyone has had' }), ...(from ? [from] : []), el('ol', { reversed: true }, o.history.map(past)), el('h2', { textContent: 'You' }), ...you);
 }
 
@@ -273,11 +274,11 @@ async function signIn(sso) {
   const token = location.hash.match(/^#join=(.+)/)?.[1], said = el('p', { role: 'alert' });
   let name;
   try { name = token && (await call('join', { token, look: true })).name; } catch (e) { said.textContent = e.message; }
-  $('stage').replaceChildren(el('form', { onsubmit: async e => {
+  $('stage').replaceChildren(el('form', { className: 'grid h-full place-content-center justify-items-center gap-4 p-4 text-center', onsubmit: async e => {
     e.preventDefault();
     try { await call('join', { token }); location.replace('/'); } catch (e) { said.textContent = e.message; }
   } }, el('h1', { textContent: name ? `Hello ${name}` : 'Sign in' }), el('p', { textContent: name ? `This link signs you in as ${name} on this device.` : sso ? 'Use your company account.' : 'Open the sign-in link you got. If you have none, ask the owner for a new one.' }),
-    name && el('button', { className: 'key', textContent: 'Continue' }), !name && sso && el('a', { className: 'key', href: '/sso', textContent: 'Sign in' }), said));
+    name && el('button', { className: KEY, textContent: 'Continue' }), !name && sso && el('a', { className: LINK, href: '/sso', textContent: 'Sign in' }), said));
 }
 
 $('ask').onsubmit = e => {

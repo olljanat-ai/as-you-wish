@@ -12,6 +12,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { EMPTY, PROMPT, apply, review } from './ai.js';
+import { styles } from './tailwind.js';
 import { readApp } from './git.js';
 import { checkValue, facts, problems, samples } from './rules.js';
 import { access, open } from './store.js';
@@ -182,6 +183,16 @@ describe('rules', () => {
 });
 
 describe('the answer of the AI', () => {
+  test('gets styles for its Tailwind classes, whatever else is in it', async () => {
+    const css = await styles(`<p class="p-4 [&>b]:mt-1 before:content-['x']">const c = big ? 'text-red-700' : 'grid-cols-[1fr_auto]'`);
+    for (const rule of ['.p-4 {', ':mt-1 > b {', "--tw-content: 'x'", '.text-red-700 {', '1fr auto', '@layer base', 'margin: auto']) assert.ok(css.includes(rule), rule);
+    const from = Date.now();
+    for (const odd of ['constructor __proto__ toString', '@plugin "fs"; @import "/etc/passwd"; @source inline("p-{1..300000}");', '['.repeat(1e5), 'hover:'.repeat(1e5) + 'p-4', 'p-[' + '('.repeat(1e5), 'p-1/'.repeat(1e5), "'".repeat(1e5)]) assert.ok((await styles(odd)).length < 1e5, odd.slice(0, 20));
+    assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
+    const plain = { ...EXPENSES, page: '<h1>Hi</h1>' };
+    assert.match(review(plain, EXPENSES, [], []).join(), /must begin with <body class/);
+    assert.doesNotMatch(review(plain, { ...plain, js: '' }, [], []).join(), /body class/); // made before Tailwind was here
+  });
   test('is applied only when it is clear', () => {
     assert.deepEqual(review(EXPENSES, EMPTY, [], []), []);
     const edit = (old, now) => apply(EXPENSES, `<note>x</note><edit part="js"><old>${old}</old><new>${now}</new></edit>`);
@@ -448,6 +459,14 @@ async function company(t) {
 }
 
 describe('the container', { concurrency: 4 }, () => {
+  test('leaves the look of an app alone that was made before Tailwind', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'app-')), old = { ...EXPENSES, page: '<style>h1{color:red}</style><h1>Expenses</h1>' };
+    t.after(() => rmSync(dir, { recursive: true }));
+    mkdirSync(join(dir, 'app'));
+    for (const [name, part] of Object.entries({ 'model.json': JSON.stringify(old.model), 'checks.json': JSON.stringify(old.checks), 'page.html': old.page, 'script.js': old.js })) writeFileSync(join(dir, 'app', name), part);
+    const w = await world(t, undefined, { APP_DIR: dir }), { version } = await w.owner.call('state'), html = await (await fetch(`${w.url}/app/${version}`, { headers: { cookie: w.owner.cookie } })).text();
+    assert.ok(html.includes('h1{color:red}') && !html.includes('@layer'));
+  });
   test('keeps nothing of its own: whatever was answered is in the database', async t => {
     const w = await world(t);
     await w.owner.ask('expenses'); await w.share();
@@ -662,6 +681,7 @@ describe('the browser', { concurrency: 3 }, () => {
     await owner.wish('We need to handle expenses.');
     await owner.said('Only you have this version so far.');
     await owner.app.getByRole('heading', { name: 'Expenses', exact: true }).waitFor();
+    assert.equal(await owner.app.getByRole('button', { name: 'Send' }).evaluate(e => getComputedStyle(e).paddingLeft), '16px', 'its Tailwind classes work');
     assert.equal(await anna.app.getByText('What should this app do?').count(), 1, 'nobody else has it yet');
     await owner.button('Manage').click();
     await owner.getByRole('article', { name: 'Owner' }).getByLabel('manager').check();

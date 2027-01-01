@@ -87,6 +87,7 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 | Database migrations | A name keeps one meaning forever, in every version. Old and new versions work on the same data side by side. |
 | Merging code | When everyone's version moves on, the same wishes are built again on top of it. |
 | Server code | The AI writes none, so there is none to get wrong. People write only what reads other systems. |
+| A build step for styles | The apps and the framework's own screens use [Tailwind CSS](https://tailwindcss.com). The server makes the CSS from the class names when it opens a page. |
 | Code review | People approve wishes and access, not code. |
 | A new programming language for AI | Not needed. Models already write HTML and JavaScript well. The only new language is the access rules, because a person must be able to approve those: they are data, always end, and read as sentences. |
 

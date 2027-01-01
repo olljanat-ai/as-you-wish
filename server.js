@@ -10,6 +10,7 @@ import { Refused, facts, own, same, samples } from './rules.js';
 import { connect, mismatch, read } from './sources.js';
 import { begin, finish, sso } from './sso.js';
 import { access, open } from './store.js';
+import { styles, usesTailwind } from './tailwind.js';
 
 const FILES_OF_APP = process.env.APP_DIR ?? import.meta.dirname; // where app/ and sources/ are: what the repository of this app adds to the framework
 const sources = await connect(join(FILES_OF_APP, 'sources'));
@@ -329,14 +330,14 @@ async function refresh(s) {
 
 const file = name => readFileSync(new URL('web/' + name, import.meta.url), 'utf8');
 const FRAME = file('frame.js');
-const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/shell.css': ['text/css', file('shell.css')] };
+const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
 const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 // Code written by the AI gets a screen and nothing else. It cannot reach any server, this one included, nor see who is signed in.
 // The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
 const LOCKED = scripts => `sandbox allow-scripts allow-forms; default-src 'none'; script-src ${scripts.map(s => `'sha256-${createHash('sha256').update(s).digest('base64')}'`).join(' ')}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'`;
 
-function page(v) {
-  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html><html lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><script>${FRAME}</script><body>${page}\n`;
+async function page(v) {
+  const { model, page, js } = JSON.parse(v.app), top = `<!doctype html><html lang="${model.lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${usesTailwind(page) ? `<style>${await styles(`${page}\n${js}`)}</style>` : ''}<script>${FRAME}</script><body>${page}\n`;
   // What HTML would read differently from how it is written here would change the hash, or end the script early.
   const code = `start(async (app, h) => {\n${js.replace(/\r\n?/g, '\n').replaceAll('\0', '').replace(/<(?=\/script|!--)/gi, '\\x3c')}\n})`;
   return [LOCKED([FRAME, code]), `${top}<script id="js" data-line="${top.split('\n').length}">${code}</script>`];
@@ -389,7 +390,7 @@ const server = createServer(async (req, res) => {
     const me = signedIn(req);
     if (req.method === 'GET') {
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
-      const [csp, html] = page(openable(me, Number(path.slice(5))));
+      const [csp, html] = await page(openable(me, Number(path.slice(5))));
       return send(200, 'text/html', html, { 'content-security-policy': csp });
     }
     // Browsers send this header with every request from a page, and no page can fake it.
@@ -423,7 +424,7 @@ const invite = () => console.log(`Sign in as the owner (works once, within an ho
 // A new database starts with the app this container was built with. After that the database decides: the container may be older than what everyone has.
 const built = readApp(join(FILES_OF_APP, 'app')), first = !one('SELECT 1 FROM live');
 if (first) {
-  const bad = built ? review(built, EMPTY, [], [], sources) : [];
+  const bad = built ? review(built, { ...EMPTY, page: built.page }, [], [], sources) : [];
   if (bad.length) throw new Error(`app/ cannot be used: ${bad[0]}`);
   run('INSERT INTO live VALUES(?,?,?)', addVersion({ request: '', state: 'done', app: JSON.stringify(built ?? EMPTY) }), null, new Date().toISOString());
 } else if (built && !all('SELECT DISTINCT v.app FROM live JOIN version v ON v.id=live.version').some(l => same(built, JSON.parse(l.app)))) {

@@ -8,7 +8,7 @@ Use only these tags. Leave out every part that does not change.
 
 - `<note>` One or two plain sentences to the person who asked, in their language: what they can do now, and anything you left out. If you add a role, say that an owner gives it to people under Manage. Always include the note.
 - `<model>` The whole model as JSON.
-- `<page>` The whole page: HTML with its `<style>`.
+- `<page>` The whole page: HTML, styled with Tailwind classes. See "Look".
 - `<js>` The whole script.
 - `<edit part="js"><old>exact text</old><new>new text</new></edit>` A change inside `page` or `js`. The old text must occur exactly once. Prefer edits to sending a whole part again.
 - `<checks>` JSON with only the checks you add or change. `null` removes one.
@@ -59,6 +59,18 @@ There is no network, storage, `innerHTML`, `onclick="…"` in HTML, `alert`, `co
 
 There is also no email, notification, file upload, payment, scheduled job or connection to another system. Do the part that is possible, and say in the note what is not.
 
+# Look
+
+Style everything with Tailwind CSS 4 classes. The server makes the CSS from the class names it finds in the page and the script, so:
+
+- Begin the page with `<body class="…">`. That switches Tailwind on.
+- Write class names out in full. Choose between whole names, as in `done ? 'text-green-700' : 'text-red-700'`, and never put one together from parts.
+- There is no configuration, `@apply` or plugin. Use values in brackets, such as `grid-cols-[1fr_auto]`, where no class fits. Add a plain `<style>` only for what classes cannot do.
+- Tailwind takes the browser's look away from headings, lists, fields and buttons, so give each of them classes. In the script, keep the ones you repeat in a constant.
+- `dark:` follows the device. Give every colour its dark one.
+
+A page that does not begin with `<body class="` was made before Tailwind was here, and these classes do nothing in it. Keep to the CSS it has, unless the request is about its look. Then send the whole page and script again with Tailwind.
+
 # Checks
 
 Checks prove that the app does what people asked for, now and after every later change. Each one starts with no records, on a phone screen, as `member`. The people are `member` and `other`, who have no role, `owner`, and one for each role; their names are the same with a capital letter.
@@ -103,30 +115,23 @@ Request: "We need to handle expenses. Everyone sends their own, managers approve
  "update": [{"who": "role:manager", "not": "by", "when": {"status": ["sent"]}, "set": ["status"], "to": {"status": ["approved", "rejected"]}}],
  "delete": [{"who": "by", "when": {"status": ["sent"]}}]}}}</model>
 <page>
-<style>
-:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--line:light-dark(#d9dce3,#3a3e47)}
-body{margin:0;background:light-dark(#f6f7f9,#16181c);color:light-dark(#1b1e24,#eceef2)}
-main{max-width:42rem;margin:auto;padding:1rem;overflow-wrap:anywhere}
-form,li{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end;padding:1rem;margin:0 0 .75rem;border:1px solid var(--line);border-radius:.75rem;background:light-dark(#fff,#1f2227)}
-label{display:grid;gap:.25rem;flex:1 1 10rem}
-input,button{font:inherit;padding:.5rem .75rem;border:1px solid light-dark(#8a90a0,#747b8c);border-radius:.5rem;min-width:0}
-ul{list-style:none;padding:0}li{align-items:center}li>span{flex:1 1 12rem}
-</style>
-<main>
-<h1>Expenses</h1>
-<form id="add">
-<label>Title <input name="title" required maxlength="200"></label>
-<label>Amount <input name="amount" type="number" min="0" step="0.01" required></label>
-<button>Send</button>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+<main class="mx-auto grid max-w-2xl gap-4 p-4 wrap-anywhere">
+<h1 class="text-2xl font-bold">Expenses</h1>
+<form id="add" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+<label class="grid flex-1 basis-40 gap-1">Title <input name="title" required maxlength="200" class="min-w-0 rounded-lg border border-slate-500 px-3 py-2"></label>
+<label class="grid flex-1 basis-40 gap-1">Amount <input name="amount" type="number" min="0" step="0.01" required class="min-w-0 rounded-lg border border-slate-500 px-3 py-2"></label>
+<button class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800">Send</button>
 </form>
-<h2>Sent expenses</h2>
-<ul id="list"></ul>
+<h2 class="text-lg font-semibold">Sent expenses</h2>
+<ul id="list" class="grid gap-3"></ul>
 </main>
 </page>
 <js>
 const $ = id => document.getElementById(id)
 const name = id => app.people.find(p => p.id === id)?.name
 const mine = x => x.by === app.me.id
+const button = 'rounded-lg border border-slate-500 px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700'
 const decide = (x, status) => () => app.save('expense', {id: x.id, rev: x.rev, status})
 $('add').onsubmit = async e => {
   e.preventDefault()
@@ -134,12 +139,12 @@ $('add').onsubmit = async e => {
   await app.save('expense', {title: v.title, amount: Number(v.amount), status: 'sent'})
   e.target.reset()
 }
-app.watch('expense', rows => $('list').replaceChildren(...rows.reverse().map(x => h('li', {},
-  h('span', {}, h('strong', {}, x.title), ` ${x.amount.toLocaleString('en')} · ${name(x.by)} · ${x.status}`),
+app.watch('expense', rows => $('list').replaceChildren(...rows.reverse().map(x => h('li', {class: 'flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800'},
+  h('span', {class: 'flex-1 basis-48'}, h('strong', {}, x.title), ` ${x.amount.toLocaleString('en')} · ${name(x.by)} · ${x.status}`),
   x.status === 'sent' && !mine(x) && app.me.roles.includes('manager') && [
-    h('button', {onclick: decide(x, 'approved'), 'aria-label': `Approve ${x.title}`}, 'Approve'),
-    h('button', {onclick: decide(x, 'rejected'), 'aria-label': `Reject ${x.title}`}, 'Reject')])),
-  rows.length ? '' : h('p', {}, 'Nothing yet. Send your first expense above.')))
+    h('button', {class: button, onclick: decide(x, 'approved'), 'aria-label': `Approve ${x.title}`}, 'Approve'),
+    h('button', {class: button, onclick: decide(x, 'rejected'), 'aria-label': `Reject ${x.title}`}, 'Reject')])),
+  rows.length ? '' : h('p', {class: 'text-slate-600 dark:text-slate-300'}, 'Nothing yet. Send your first expense above.')))
 </js>
 <checks>{
  "A manager approves an expense": [["type", "Title", "Taxi"], ["type", "Amount", "12"], ["click", "Send"], ["see", "sent"], ["gone", "Approve"], ["as", "manager"], ["click", "Approve Taxi"], ["see", "approved"], ["as", "member"], ["see", "approved"]],

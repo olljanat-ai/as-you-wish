@@ -21,7 +21,7 @@ The column `app` holds the complete app as one JSON text with four parts:
 | Part | What it is |
 |---|---|
 | `model` | What is kept, and who may do what |
-| `page` | The HTML and its styles |
+| `page` | The HTML, with Tailwind classes for the look |
 | `js` | The script |
 | `checks` | The steps that prove each wish works |
 
@@ -77,7 +77,7 @@ The container has two kinds of code:
 | Changing it needs | A new container | A new row |
 
 1. **The page of the framework loads first.** It asks the server every 1.5 seconds which version this person should have. That is their own, or else the one everybody has.
-2. **It opens that version in a frame**, from the address `/app/<number>`. The server puts the page together from the row in the database.
+2. **It opens that version in a frame**, from the address `/app/<number>`. The server puts the page together from the row in the database, and makes the CSS for its Tailwind classes at that moment.
 3. **A wish becomes a new row.** The server sends the AI the current app and the wishes. The AI answers with new parts, or with small edits to the old ones. The server applies them to a copy, never to the version people are using.
 4. **The browser of the person who asked tries it out of sight.** If it passes, the pointer of that person moves.
 5. **The next time the page asks, it gets another number.** It loads the new frame beside the old one and then removes the old one. Whoever is in the middle of something gets a button instead, and keeps what they typed.

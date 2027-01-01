@@ -1,50 +1,22 @@
-:root {
-  color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif;
-  --back: light-dark(#fff, #16181c); --soft: light-dark(#f2f4f8, #20232a); --line: light-dark(#d3d7e0, #3b404b);
-  --edge: light-dark(#868d9c, #7c8494); --text: light-dark(#191c22, #eceef2); --dim: light-dark(#565d6b, #a9b0be);
-  --key: light-dark(#2450c8, #a3b9ff); --on-key: light-dark(#fff, #0f1420); --good: light-dark(#136c35, #7fd99b); --bad: light-dark(#a3231c, #ffa8a0);
+/* Tailwind reads this together with the classes in shell.html and shell.js when the server starts. Here is only what many elements share, or what depends on another element. */
+@theme {
+  --color-back: light-dark(#fff, #16181c); --color-soft: light-dark(#f2f4f8, #20232a); --color-line: light-dark(#d3d7e0, #3b404b);
+  --color-edge: light-dark(#868d9c, #7c8494); --color-text: light-dark(#191c22, #eceef2); --color-dim: light-dark(#565d6b, #a9b0be);
+  --color-key: light-dark(#2450c8, #a3b9ff); --color-on-key: light-dark(#fff, #0f1420); --color-good: light-dark(#136c35, #7fd99b); --color-bad: light-dark(#a3231c, #ffa8a0);
 }
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin: 0; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--back); color: var(--text); }
-iframe { display: block; border: 0; width: 100%; height: 100%; }
-#stage { position: relative; overflow: hidden; }
-#stage iframe { position: absolute; inset: 0; }
-#stage.copy { outline: 3px dashed var(--key); outline-offset: -3px; }
-#stage.copy iframe:not(:last-child) { visibility: hidden; }
-#stage > form { display: grid; gap: 1rem; place-content: center; justify-items: center; height: 100%; padding: 1rem; text-align: center; }
-
-button, input, textarea, a.key { font: inherit; color: inherit; background: var(--back); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .8rem; }
-button { cursor: pointer; white-space: nowrap; }
-.key, a.key { background: var(--key); border-color: var(--key); color: var(--on-key); text-decoration: none; }
-:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
-
-footer { display: grid; gap: .5rem; padding: .6rem .8rem; background: var(--soft); border-top: 1px solid var(--line); }
-#news { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; }
-#news p { margin: 0; flex: 0 1 auto; overflow-wrap: anywhere; max-height: 30dvh; overflow: auto; }
-#news:not(:has(p:not(:empty))) { display: none; }
-#timer { color: var(--dim); font-variant-numeric: tabular-nums; }
-#timer:empty { display: none; }
-#actions { display: flex; flex-wrap: wrap; gap: .4rem; }
-#ask { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
-#request { flex: 1 1 8rem; min-width: 0; resize: none; field-sizing: content; max-height: 40dvh; }
-
-#hint { flex: 1 0 100%; color: var(--dim); }
-#ask:has(#request:placeholder-shown) #hint { display: none; } /* not by focus: then the buttons would move away under a click */
-
-/* The version being tried is shown small, at the size of a phone. */
-#preview { position: fixed; right: .8rem; bottom: 7.5rem; width: 137px; height: 245px; overflow: hidden; pointer-events: none; border: 1px solid var(--edge); border-radius: .6rem; background: var(--back); box-shadow: 0 6px 24px #0004; }
-#preview iframe { width: 390px; height: 700px; transform: scale(.35); transform-origin: 0 0; }
-
-dialog { width: min(46rem, 100vw - 1rem); max-height: calc(100dvh - 1rem); padding: 1rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--back); color: var(--text); }
-dialog::backdrop { background: #0006; }
-header, .row { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; }
-header { justify-content: space-between; }
-h1 { font-size: 1.3rem; margin: 0; } h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; } h3 { font-size: 1rem; margin: 0; } h4 { font-size: .9rem; margin: .8rem 0 .3rem; }
-article { display: grid; gap: .5rem; padding: .8rem; margin-bottom: .6rem; border: 1px solid var(--line); border-radius: .6rem; }
-blockquote { margin: 0; padding-left: .7rem; border-left: 3px solid var(--edge); white-space: pre-wrap; overflow-wrap: anywhere; }
-article p, article ul { margin: 0; } article ul { padding-left: 1.2rem; overflow-wrap: anywhere; }
-.dim { color: var(--dim); } .added { color: var(--good); } .removed { color: var(--bad); }
-.row label { display: inline-flex; gap: .3rem; align-items: center; }
-.row input[readonly] { flex: 1 1 100%; }
-.lines { white-space: pre-line; }
+@layer base {
+  :root { font: 15px/1.45 system-ui, sans-serif; }
+  button, input, textarea { @apply rounded-lg border border-edge bg-back px-3 py-1.5; }
+  button { @apply whitespace-nowrap; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-key; }
+  h1 { @apply text-xl font-bold; } h2 { @apply mt-6 mb-2 text-lg font-bold; } h3 { @apply font-bold; } h4 { @apply mt-2 text-sm font-bold; }
+  ul { @apply list-disc pl-5 wrap-anywhere; } ol { @apply list-decimal pl-8; }
+  article { @apply mb-2.5 grid gap-2 rounded-xl border border-line p-3; }
+  blockquote { @apply border-l-3 border-edge pl-3 whitespace-pre-wrap wrap-anywhere; }
+}
+#stage iframe { @apply absolute inset-0 size-full; }
+#stage.copy { @apply outline-3 -outline-offset-3 outline-dashed outline-key; }
+#stage.copy iframe:not(:last-child) { @apply invisible; }
+#news:not(:has(p:not(:empty))) { @apply hidden; }
+#ask:has(#request:placeholder-shown) #hint { @apply hidden; } /* not by focus: then the buttons would move away under a click */
+#preview iframe { @apply h-[700px] w-[390px] origin-top-left scale-35; } /* the version being tried is shown small, at the size of a phone */

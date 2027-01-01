@@ -6,16 +6,16 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/shell.css">
 <script type="module" src="/shell.js"></script>
-<body>
-<main id="stage"></main>
-<footer>
-  <div id="news"><p id="said" role="status"></p><span id="timer" aria-hidden="true"></span><span id="actions"></span></div>
-  <form id="ask">
-    <textarea id="request" rows="1" required maxlength="20000" aria-label="What should be different?" placeholder="What should be different?" aria-describedby="hint"></textarea>
-    <button class="key">Send</button>
+<body class="grid h-dvh grid-rows-[minmax(0,1fr)_auto] bg-back text-text">
+<main id="stage" class="relative overflow-hidden"></main>
+<footer class="grid gap-2 border-t border-line bg-soft px-3 py-2.5">
+  <div id="news" class="flex flex-wrap items-center gap-x-3 gap-y-1.5"><p id="said" role="status" class="max-h-[30dvh] overflow-auto wrap-anywhere"></p><span id="timer" aria-hidden="true" class="text-dim tabular-nums empty:hidden"></span><span id="actions" class="flex flex-wrap gap-1.5"></span></div>
+  <form id="ask" class="flex flex-wrap items-end gap-2">
+    <textarea id="request" class="field-sizing-content max-h-[40dvh] min-w-0 flex-[1_1_8rem] resize-none" rows="1" required maxlength="20000" aria-label="What should be different?" placeholder="What should be different?" aria-describedby="hint"></textarea>
+    <button class="border-key bg-key text-on-key">Send</button>
     <button type="button" id="manage">Manage</button>
-    <small id="hint">The AI reads what you write here, but never what is stored in the app.</small>
+    <small id="hint" class="flex-[1_0_100%] text-dim">The AI reads what you write here, but never what is stored in the app.</small>
   </form>
 </footer>
-<div id="preview" inert hidden></div>
-<dialog id="panel" aria-labelledby="title"><header><h1 id="title">Manage</h1><form method="dialog"><button>Close</button></form></header><div id="content"></div></dialog>
+<div id="preview" class="pointer-events-none fixed right-3 bottom-30 h-[245px] w-[137px] overflow-hidden rounded-xl border border-edge bg-back shadow-xl" inert hidden></div>
+<dialog id="panel" class="max-h-[calc(100dvh-1rem)] w-[min(46rem,100vw-1rem)] max-w-none rounded-2xl border border-line bg-back p-4 text-text backdrop:bg-black/40" aria-labelledby="title"><header class="flex flex-wrap items-center justify-between gap-2"><h1 id="title">Manage</h1><form method="dialog"><button>Close</button></form></header><div id="content"></div></dialog>
