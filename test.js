@@ -158,6 +158,28 @@ describe('rules', () => {
       assert.ok(spoil(change) > 0, String(change));
   });
 
+  test('keep bookings from overlapping, whoever can see them', () => {
+    const fields = { car: { type: 'text' }, start: { type: 'time' }, end: { type: 'time' }, state: { type: 'choice', of: ['booked', 'cancelled'] } };
+    const model = { name: 'Cars', lang: 'en', roles: [], kinds: { trip: { fields, read: [{ who: 'by' }], create: [{ who: 'everyone' }], update: [{ who: 'by' }], noOverlap: [{ from: 'start', to: 'end', same: ['car'], when: { state: ['booked'] } }] } } };
+    assert.deepEqual(problems(model), []);
+    assert.ok(facts(model).includes('trip: no two with the same car can overlap between start and end, when state is “booked”.'));
+    const at = h => `2027-03-01T${h}:00:00.000Z`, { anna, bob } = everyone(open(), model), trip = (start, end, more) => ({ car: 'Volvo', start: at(start), end: at(end), state: 'booked', ...more });
+    const first = anna.save('trip', trip('10', '12')), no = (who, r) => assert.throws(() => who.save('trip', r), /^Error: This overlaps with another one that has the same car\.$/);
+    for (const [a, b] of [['09', '11'], ['11', '13'], ['09', '13'], ['10', '12'], ['11', '12']]) no(bob, trip(a, b));
+    bob.save('trip', trip('12', '13')); bob.save('trip', trip('08', '10')); bob.save('trip', trip('10', '12', { car: 'Fiat' }));
+    const spare = bob.save('trip', trip('10', '12', { state: 'cancelled' }));
+    no(bob, { ...spare, state: 'booked' });
+    anna.save('trip', { ...first, state: 'cancelled' });
+    bob.save('trip', { ...spare, state: 'booked' });
+    for (const end of ['14', '13']) assert.throws(() => bob.save('trip', trip('14', end)), /must be after/);
+    const days = { ...model, kinds: { trip: { ...model.kinds.trip, fields: { start: { type: 'date' }, end: { type: 'date' } }, noOverlap: [{ from: 'start', to: 'end' }] } } }, { anna: a } = everyone(open(), days);
+    a.save('trip', { start: '2027-03-01', end: '2027-03-01' });
+    assert.throws(() => a.save('trip', { start: '2027-03-01', end: '2027-03-02' }), /overlaps/);
+    a.save('trip', { start: '2027-03-02', end: '2027-03-02' });
+    for (const o of [{}, { from: 'start', to: 'car' }, { from: 'start', to: 'start' }, { from: 'start', to: 'end', same: ['x'] }, { from: 'start', to: 'end', when: { state: ['x'] } }, { from: 'start', to: 'end', whn: {} }, null])
+      assert.ok(problems({ ...model, kinds: { trip: { ...model.kinds.trip, noOverlap: [o] } } }).length, JSON.stringify(o));
+  });
+
   test('read as sentences', () => assert.deepEqual(facts(EXPENSES.model), [
     'expense keeps title (text up to 200 characters), amount (a number from 0) and status (sent, approved or rejected).',
     'expense: the person who added it can see it.',

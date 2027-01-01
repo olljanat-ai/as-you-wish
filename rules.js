@@ -48,7 +48,7 @@ const is = (who, me, rec, get) => {
   for (const step of path) rec = rec?.[step] && get(rec[step]);
   return [rec?.[last]].flat().includes(me.id);
 };
-const holds = (cond, rec, me, def) => Object.entries(cond ?? {}).every(([f, values]) =>
+export const holds = (cond, rec, me, def) => Object.entries(cond ?? {}).every(([f, values]) =>
   values.some(v => same(v === 'me' && def.fields[f].type === 'person' ? me.id : v, rec[f])));
 
 export const allows = (def, op, me, old, next, get) => (def[op] ?? []).some(r =>
@@ -57,6 +57,12 @@ export const allows = (def, op, me, old, next, get) => (def[op] ?? []).some(r =>
   && !(op === 'update' && r.who.includes('.') && !is(r.who, me, next, get))
   && holds(r.when, old, me, def) && holds(r.to, next, me, def)
   && (!r.set || Object.keys(def.fields).every(f => r.set.includes(f) || same(old?.[f], next[f]))));
+
+// Two days that touch are both taken, while a meeting can begin at the moment or number where another one ends.
+export const overlap = (def, { from, to, same: keys = [], when }, a, b) => {
+  const before = (x, y) => (def.fields[from].type === 'date' ? x <= y : x < y), all = [a, b];
+  return all.every(r => r[from] != null && r[to] != null && holds(when, r, {}, def)) && keys.every(f => a[f] != null && same(a[f], b[f])) && before(a[from], b[to]) && before(b[from], a[to]);
+};
 
 // Everything wrong with a model. Unknown words are errors: a misspelt condition must not silently widen access.
 export function problems(model) {
@@ -75,7 +81,7 @@ export function problems(model) {
   if (!shape(model.kinds, null, 'model.kinds')) return bad;
   for (const [kind, def] of Object.entries(model.kinds)) {
     if (!name(kind)) bad.push(`${kind}: is not a valid name`);
-    if (!shape(def, ['fields', ...Object.keys(OPS), 'unique'], kind) || !shape(def.fields, null, `${kind}.fields`)) continue;
+    if (!shape(def, ['fields', ...Object.keys(OPS), 'unique', 'noOverlap'], kind) || !shape(def.fields, null, `${kind}.fields`)) continue;
     for (const [f, d] of Object.entries(def.fields)) {
       const at = `${kind}.${f}`;
       if (!name(f) || SYSTEM.includes(f)) bad.push(`${at}: is not a valid name`);
@@ -112,6 +118,15 @@ export function problems(model) {
     }
     if (!Array.isArray(def.unique ?? []) || !(def.unique ?? []).every(u => Array.isArray(u) && u.length && u.every(f => f === 'by' || own(def.fields, f))))
       bad.push(`${kind}.unique: must be a list of lists of fields`);
+    if (!Array.isArray(def.noOverlap ?? [])) bad.push(`${kind}.noOverlap: must be a list`);
+    else for (const [i, o] of (def.noOverlap ?? []).entries()) {
+      const at = `${kind}.noOverlap[${i}]`, type = k => own(def.fields, o[k])?.type;
+      if (!shape(o, ['from', 'to', 'same', 'when'], at)) continue;
+      if (!['date', 'time', 'number'].includes(type('from')) || type('from') !== type('to') || o.from === o.to) bad.push(`${at}: from and to must name two fields that are both date, time or number`);
+      if (!Array.isArray(o.same ?? []) || !(o.same ?? []).every(f => f === 'by' || own(def.fields, f))) bad.push(`${at}.same: must be a list of fields`);
+      if (o.when !== undefined && shape(o.when, Object.keys(def.fields), `${at}.when`))
+        for (const [f, vs] of Object.entries(o.when)) if (own(def.fields, f) && !(Array.isArray(vs) && vs.length && vs.every(v => v !== 'me' && constant(def.fields[f], v)))) bad.push(`${at}.when.${f}: must be a list of values this field can have`);
+    }
   }
   return bad;
 }
@@ -130,6 +145,7 @@ export function facts(model) {
         ...cond(r.when, 'when', ' is'), ...(op === 'create' ? cond(r.to, 'with', '') : cond(r.to, 'setting', ' to')), ...(r.not ? [`but not ${people(r.not)}`] : []),
       ].join(', ') + '.')),
       ...(def.unique ?? []).map(u => `${words(kind)}: no two can have the same ${list(u.map(f => (f === 'by' ? 'person who added it' : words(f))), 'and')}.`),
+      ...(def.noOverlap ?? []).map(o => `${words(kind)}: no two${o.same?.length ? ` with the same ${list(o.same.map(f => (f === 'by' ? 'person who added it' : words(f))), 'and')}` : ''} can overlap between ${words(o.from)} and ${words(o.to)}${cond(o.when, ', when', ' is').join('')}.`),
     ];
   });
 }

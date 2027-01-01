@@ -1,7 +1,7 @@
 // The data, and the only three ways to touch it. Whatever code is calling, the rules decide here.
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { Refused, SYSTEM, allows, checkValue, own, same } from './rules.js';
+import { Refused, SYSTEM, allows, checkValue, overlap, own, same } from './rules.js';
 
 export function open(records) {
   const db = new DatabaseSync(':memory:');
@@ -73,6 +73,11 @@ export function access({ db, models, me, people }) {
         for (const u of def.unique ?? []) if (u.every(f => next[f] != null) && !(old && u.every(f => same(old[f], next[f])))
           && db.prepare('SELECT * FROM record WHERE kind=? AND id<>?').all(kind, old?.id ?? '').map(load).some(r => u.every(f => same(r[f], next[f]))))
           throw new Refused(`There already is one with the same ${u.join(' and ')}.`);
+        for (const o of def.noOverlap ?? []) if (!old || [o.from, o.to, ...o.same ?? [], ...Object.keys(o.when ?? {})].some(f => !same(old[f], next[f]))) {
+          if (next[o.from] != null && next[o.to] != null && (next[o.from] > next[o.to] || (next[o.from] === next[o.to] && def.fields[o.from].type !== 'date'))) throw new Refused(`"${o.to}" must be after "${o.from}".`);
+          if (db.prepare('SELECT * FROM record WHERE kind=? AND id<>?').all(kind, old?.id ?? '').map(load).some(r => overlap(def, o, next, r)))
+            throw new Refused(`This overlaps with another one${o.same?.length ? ` that has the same ${o.same.join(' and ')}` : ''}.`);
+        }
       });
       const id = old?.id ?? randomUUID();
       write(kind, id, old, next);
