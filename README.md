@@ -1,6 +1,8 @@
-# ai-coding-framework
+# As You Wish
 
-People use an app and say, in their own words, what should be different. An AI makes the change while they keep working. Whoever asked gets the new version as soon as it has passed its checks. Everyone else gets it when an owner agrees, in their open page, with today's data.
+**Say what you wish. The app changes while you use it.**
+
+As You Wish is a framework for web apps that an AI builds and improves. People use an app and say, in their own words, what should be different. An AI makes the change while they keep working. Whoever asked gets the new version as soon as it has passed its checks. Everyone else gets it when an owner agrees, in their open page, with today's data.
 
 There is no project, release, test environment or migration to wait for. The wishes are the source code. Everything else can be built again from them.
 

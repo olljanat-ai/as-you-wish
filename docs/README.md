@@ -1,4 +1,4 @@
-# One app, one container
+# As You Wish: one app, one container
 
 ![People reach the container through an HTTPS proxy and sign in with the company. The container calls Claude, other systems and Git, and keeps all data in PostgreSQL outside of it.](container.svg)
 

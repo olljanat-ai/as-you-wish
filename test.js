@@ -496,7 +496,7 @@ describe('the container', { concurrency: 4 }, () => {
     await until(() => w.log.slice(from).includes('Running at'), 'the second one takes over');
     await sleep(50);
     assert.equal((await w.owner.call('state')).me.name, 'Owner');
-    w.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='ai-app' AND datname=current_database()");
+    w.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='as-you-wish' AND datname=current_database()");
     await until(() => w.server.exitCode === 1, 'it stops');
   });
 
@@ -666,7 +666,7 @@ describe('the browser', { concurrency: 3 }, () => {
     page.app = page.frameLocator('#stage iframe').last();
     page.button = name => page.getByRole('button', { name });
     page.said = text => page.locator('#said', { hasText: text }).waitFor();
-    page.wish = async text => { await page.getByLabel('What should be different?').fill(text); await page.button('Send').click(); };
+    page.wish = async text => { await page.getByLabel('I wish…').fill(text); await page.button('Send').click(); };
     await page.goto(url);
     await page.button('Continue').click();
     return page;
@@ -720,9 +720,9 @@ describe('the browser', { concurrency: 3 }, () => {
   test('takes someone from their company account to the queue of an owner', async t => {
     const idp = await company(t), w = await world(t, () => '<note>An owner has to connect the CRM first.</note><datasource>The CRM: all customers</datasource>', idp.env);
     const enter = async who => { idp.who = who; const page = await (await browser.newContext()).newPage(); page.setDefaultTimeout(8000); page.button = name => page.getByRole('button', { name }); page.said = text => page.locator('#said', { hasText: text }).waitFor();
-      await page.goto(w.url); await page.getByRole('link', { name: 'Sign in' }).click(); await page.getByLabel('What should be different?').waitFor(); return page; };
+      await page.goto(w.url); await page.getByRole('link', { name: 'Sign in' }).click(); await page.getByLabel('I wish…').waitFor(); return page; };
     const bob = await enter({ sub: 'b2', name: 'Bob', email: 'bob@example.com' }), anna = await enter({ sub: 'a1', name: 'Anna', email: 'anna@example.com' });
-    await bob.getByLabel('What should be different?').fill('Show our customers from the CRM'); await bob.button('Send').click();
+    await bob.getByLabel('I wish…').fill('Show our customers from the CRM'); await bob.button('Send').click();
     await bob.said('is with the owners now. An owner has to connect the CRM first.');
     await anna.button('Manage 1 waiting').click();
     await anna.getByText('The AI says it needs: The CRM: all customers').waitFor();
@@ -802,11 +802,11 @@ describe('the browser', { concurrency: 3 }, () => {
         await page.app.getByRole('button', { name: 'Break' }).click();
         await page.said('Something went wrong in the app.');
         await page.button('Ask for a fix').click();
-        assert.match(await page.getByLabel('What should be different?').inputValue(), /^This went wrong in the app: TypeError in line \d+ of the script\nIt happened when I $/);
+        assert.match(await page.getByLabel('I wish…').inputValue(), /^This went wrong in the app: TypeError in line \d+ of the script\nIt happened when I $/);
         const asked = page.waitForEvent('dialog').then(d => { d.dismiss(); return d.message(); });
         await page.wish(`${secret} is missing`);
         assert.match(await asked, /it contains what is stored in the app: “Kallio 0401234567”/);
-        assert.equal(await page.getByLabel('What should be different?').inputValue(), `${secret} is missing`, 'they can change it');
+        assert.equal(await page.getByLabel('I wish…').inputValue(), `${secret} is missing`, 'they can change it');
         assert.equal(told(`${secret} is missing`).length, 0);
       }),
     ]);
@@ -851,7 +851,7 @@ describe('the browser', { concurrency: 3 }, () => {
         else await page.app.getByText(/^(done|stopped)/).waitFor({ timeout: 1500 }).catch(() => {}); // some of them destroy their own frame
         await sleep(name.startsWith('calls') ? 800 : 250);
         assert.equal(new URL(page.url()).origin, w.url, name);
-        assert.ok(await page.getByLabel('What should be different?').isVisible(), name);
+        assert.ok(await page.getByLabel('I wish…').isVisible(), name);
         await page.context().close();
       }
     }));

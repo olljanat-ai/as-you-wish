@@ -21,7 +21,7 @@ function writeApp(dir, app) {
 // The token comes from the environment, so it is in no command line, file or message.
 const HELPER = '!f() { echo username="${GIT_USER:-git}"; echo password="$GIT_TOKEN"; }; f';
 const run = promisify(execFile);
-const git = (cwd, ...args) => run('git', ['-c', 'credential.helper=', '-c', `credential.helper=${HELPER}`, '-c', 'user.name=AI app', '-c', 'user.email=ai-app@localhost', ...args],
+const git = (cwd, ...args) => run('git', ['-c', 'credential.helper=', '-c', `credential.helper=${HELPER}`, '-c', 'user.name=As You Wish', '-c', 'user.email=as-you-wish@localhost', ...args],
   { cwd, timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 
 async function push({ id, app, note }) {

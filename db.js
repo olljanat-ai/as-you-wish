@@ -12,7 +12,7 @@ export async function mirror(db, url) {
   let closing = false;
   // Without the connection the lock below is gone too. Starting again is the one way to be sure that memory and database are the same.
   const stop = e => { if (closing) return; console.error(`Lost the database, so this server stops and has to be started again: ${e.message}`); process.exit(1); };
-  const client = new pg.Client({ connectionString: url, keepAlive: true, query_timeout: 60000, application_name: 'ai-app' });
+  const client = new pg.Client({ connectionString: url, keepAlive: true, query_timeout: 60000, application_name: 'as-you-wish' });
   client.on('error', stop);
   await client.connect();
   client.on('end', () => stop(new Error('the connection was closed')));
