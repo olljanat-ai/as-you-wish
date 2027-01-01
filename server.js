@@ -143,7 +143,7 @@ async function build(id) {
     if (obsolete()) return;
     if (!(e instanceof Refused)) console.error(e);
     settle('failed', e instanceof Refused ? e.message : 'The AI could not be reached. The owner can find the reason in the server log.');
-  } finally { flush(); }
+  } finally { tell(v.user); }
 }
 function retry(id, problems) {
   if (version(id).tries >= 4) return run(`UPDATE version SET state='failed', note=? WHERE id=?`, `This did not pass its checks: ${problems[0]}`, id);
@@ -203,8 +203,39 @@ const quote = (text, id) => {
 };
 const draftOf = v => `${v.started}.${v.tries}`; // the same row holds a new draft after every round with the AI
 
+// Every open page keeps one connection, over which it only hears that something has changed: `tick` for records, `state` for the rest. It then asks as before,
+// so nothing is decided here. Pages also ask by themselves once a minute, and more often when something on the way blocks this connection.
+const pages = new Set(), news = { tick: false, all: false, users: new Set() };
+let telling;
+// `who`: 'tick', 'all', or the person whose wishes moved on. Owners see everybody's wishes.
+function tell(who) {
+  if (who === 'tick') news.tick = true; else if (who === 'all') news.all = true; else news.users.add(who);
+  telling ??= setTimeout(async () => {
+    telling = null;
+    const { tick: records, all: everyone, users } = { ...news, users: new Set(news.users) };
+    Object.assign(news, { tick: false, all: false }); news.users.clear();
+    await flush(); // nobody hears of anything that could still be lost
+    hangUp();
+    for (const p of pages) {
+      if (everyone || users.has(p.user) || users.size && isOwner(user(p.user))) p.res.write('event: state\ndata: \n\n');
+      if (records) p.res.write(`event: tick\ndata: ${tick}\n\n`);
+    }
+  }, 50);
+}
+const hang = p => { pages.delete(p); p.res.end(); }; // writing to one that has ended would stop the server
+// A connection must not outlive the session it was opened with.
+const hangUp = () => { for (const p of pages) if (!one('SELECT 1 FROM session WHERE hash=? AND expires>?', p.session, Date.now())) hang(p); };
+setInterval(() => { hangUp(); for (const p of pages) p.res.write('event: beat\ndata: \n\n'); }, 25000).unref();
+function listen(req, res, me) {
+  const page = { res, user: me.id, session: hash(crumb(req, cookie(req))) }, mine = [...pages].filter(p => p.user === me.id);
+  if (mine.length >= 20) hang(mine[0]);
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff' });
+  res.write('event: beat\ndata: \n\n');
+  pages.add(page);
+  res.on('close', () => pages.delete(page));
+}
+
 const api = {
-  // shortcut: every open page asks for this every 1.5 s; push it over an open connection when there are hundreds of people
   state(me) {
     advance(me);
     const now = live(), mine = me.version ?? now, first = which => one(`SELECT * FROM version WHERE user=? AND ${which} ORDER BY id LIMIT 1`, me.id);
@@ -231,8 +262,8 @@ const api = {
   },
 
   list: (me, { kind, on }) => ({ rows: reach(me, on).list(kind), people: named(on ? copies.get(on.id).people : people()), tick }),
-  save: (me, { kind, record, on }) => { const saved = reach(me, on).save(kind, record); if (!on) tick++; return saved; },
-  remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) tick++; },
+  save: (me, { kind, record, on }) => { const saved = reach(me, on).save(kind, record); if (!on) { tick++; tell('tick'); } return saved; },
+  remove: (me, { kind, id, on }) => { reach(me, on).remove(kind, id); if (!on) { tick++; tell('tick'); } },
 
   // Answers with what is `stored` instead, if the wish would show any of that to the AI and the person has not said that they are `sure`.
   ask(me, { request, sure }) {
@@ -355,7 +386,7 @@ const byLink = () => { if (sso) throw new Refused('People sign in with their com
 const git = repository(() => { const l = one('SELECT version, user FROM live ORDER BY rowid DESC LIMIT 1'); if (l.user) { const v = version(l.version); return { id: v.id, app: JSON.parse(v.app), note: v.note }; } });
 
 async function refresh(s) {
-  try { if (await read(s, db)) tick++; Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) {
+  try { if (await read(s, db)) { tick++; tell('tick'); } Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) {
     s.error = String(e.message).slice(0, 300);
     console.error(`sources/${s.name}.js: ${s.error}`);
   }
@@ -411,6 +442,7 @@ async function company(req, res, path) {
       run('INSERT INTO log VALUES(?,?,?,?,?,?)', new Date().toISOString(), id, '/sso', id, JSON.stringify(before), JSON.stringify(after));
     }
     const t = token(id, 2, COMPANY);
+    tell('all');
     await flush();
     go('/', setCookie(req, cookie(req), t, COMPANY / 1000), setCookie(req, name, '', 0, 'Lax'));
   } catch (e) {
@@ -430,6 +462,7 @@ const server = createServer(async (req, res) => {
     if (sso && req.method === 'GET' && ['/sso', '/sso/back'].includes(path)) return await company(req, res, path);
     const me = signedIn(req);
     if (req.method === 'GET') {
+      if (me && path === '/events') return listen(req, res, me);
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
       const [csp, html] = await page(openable(me, Number(path.slice(5))));
       return send(200, 'text/html', html, { 'content-security-policy': csp });
@@ -450,6 +483,7 @@ const server = createServer(async (req, res) => {
     if (privileged && !isOwner(me)) throw new Refused('Only an owner can do this.');
     const result = act(me, sent);
     if (privileged) run('INSERT INTO log VALUES(?,?,?,?,NULL,?)', new Date().toISOString(), me.id, path, String(sent.user ?? sent.version ?? result?.user), JSON.stringify(sent));
+    if (privileged) tell('all'); else if (!['state', 'list', 'save', 'remove', 'copy'].includes(name)) tell(me.id);
     reply(200, result);
   } catch (e) {
     if (!(e instanceof Refused)) console.error(e);
@@ -489,6 +523,7 @@ server.listen(port, process.env.HOST ?? '127.0.0.1', async () => {
 process.on('SIGUSR2', () => { invite(); flush(); });
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
   setTimeout(() => process.exit(1), 8000).unref();
+  pages.forEach(hang); // or they would keep it from stopping
   server.close(async () => { await close(); process.exit(0); });
   server.closeIdleConnections();
 });

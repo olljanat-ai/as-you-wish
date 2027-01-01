@@ -190,7 +190,7 @@ function news() {
   if (job?.state === 'building') {
     say((job.update ? 'Bringing your version up to date with what everyone has.' : `${job.again ? 'Fixing a problem found while trying out' : 'Working on'} ${named(job)}. You can keep using the app.`) + (queued ? ` ${queued} more after this.` : ''));
     $('busy').hidden = false;
-    return void ($('timer').textContent = `${job.seconds} s`);
+    return void ($('timer').textContent = `${Math.round((Date.now() - job.from) / 1000)} s`);
   }
   if (job) { say(`Trying out ${job.update ? 'your updated version' : named(job)} before you get it.`); return void ($('busy').hidden = false); }
   if (state.broke && queued) return say(`${queued === 1 ? 'Your wish waits' : `Your ${queued} wishes wait`}, because ${state.broke === 'app' ? 'this app has' : 'you have'} used up what wishes may cost this month. ${owner ? 'You can raise the limit under Manage.' : 'An owner can raise the limit.'} Everything else works as before.`, ...own);
@@ -260,17 +260,43 @@ function panel() {
 
 // ---- Keeping up
 
+// The server says when something has changed. While that connection is missing or blocked, this page asks every 1.5 seconds instead.
+let line, heard = 0, tried = 0, asked = 0, stale = true;
+function connect() {
+  line?.close();
+  tried = Date.now();
+  line = new EventSource('/events');
+  line.addEventListener('beat', () => { heard = Date.now(); });
+  line.addEventListener('tick', e => { heard = Date.now(); if (state) { state.tick = Number(e.data); refresh(); } });
+  // Many pages hear the same at once, so they do not all ask at once.
+  line.addEventListener('state', () => { heard = Date.now(); setTimeout(update, Math.random() * 300); });
+  line.onerror = () => { heard = 0; };
+}
+function keepUp() {
+  if (document.hidden || !timer) return;
+  const live = Date.now() - heard < 60000;
+  if (!live && Date.now() - tried > 15000) connect();
+  if (stale || !live || Date.now() - asked > 60000) update(); else refresh();
+}
+
 async function update() {
+  stale = true;
   if (fetching || document.hidden) return;
-  fetching = true;
-  try { state = await call('state'); } catch (e) { if (e.status === 401) return signIn(e.sso); if (state) say(e.message); return; } finally { fetching = false; }
+  fetching = true; stale = false; asked = Date.now();
+  try { state = await call('state'); if (state.job) state.job.from = Date.now() - state.job.seconds * 1000; } catch (e) { stale = true; if (e.status === 401) return signIn(e.sso); if (state) say(e.message); return; } finally { fetching = false; }
+  await refresh();
+}
+
+// Shows what is known, without asking the server.
+async function refresh() {
+  if (!state || document.hidden) return;
   document.title = $('name').textContent = state.name;
   $('logo').textContent = [...state.name.trim()][0] ?? '';
   $('own').hidden = !state.personal;
   $('bar').hidden = $('foot').hidden = false;
   if (!trying) {
-    const stale = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles);
-    if (stale && froze !== state.version && !(shown && (shown.dirty || document.activeElement === shown.frame))) swap();
+    const old = !shown || shown.version !== state.version || shown.roles !== String(state.me.roles);
+    if (old && froze !== state.version && !(shown && (shown.dirty || document.activeElement === shown.frame))) swap();
     else if (shown?.tick && shown.tick !== state.tick) { shown.tick = state.tick; shown.send({ changed: true }); }
   }
   news();
@@ -287,6 +313,8 @@ async function update() {
 
 async function signIn(sso) {
   clearInterval(timer);
+  timer = null;
+  line?.close();
   shown = trying = null;
   $('panel').close();
   $('bar').hidden = $('foot').hidden = true;
@@ -315,9 +343,9 @@ $('ask').onsubmit = e => {
 };
 $('request').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask').requestSubmit(); } };
 $('manage').onclick = () => $('panel').showModal();
-document.addEventListener('visibilitychange', () => { disturbed = Date.now(); beat(); update(); }); // browsers slow down pages in the background, so what was being checked may have failed for that reason
+document.addEventListener('visibilitychange', () => { disturbed = Date.now(); beat(); if (document.hidden) { line?.close(); heard = tried = 0; } else { stale = true; keepUp(); } }); // browsers slow down pages in the background, so what was being checked may have failed for that reason
 addEventListener('pagehide', () => { delete localStorage.running; });
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { touched = Date.now(); }, true);
 setInterval(beat, 1000);
-const timer = setInterval(update, 1500);
-if (location.hash.startsWith('#join=')) signIn(); else update();
+let timer = setInterval(keepUp, 1500);
+if (location.hash.startsWith('#join=')) signIn(); else keepUp();

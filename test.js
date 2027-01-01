@@ -260,6 +260,24 @@ describe('the server', { concurrency: 4 }, () => {
     await assert.rejects(w.owner.call('link', { user: id }), /no such person/);
   });
 
+  test('tells open pages what has changed, and only as long as they are signed in', async t => {
+    const w = await world(t), anna = await w.person('Anna'), bob = await w.person('Bob');
+    const listen = async who => { const res = await fetch(`${w.url}/events`, { headers: { cookie: who.cookie } }), it = { heard: [], ended: false }; (async () => { for await (const part of res.body.pipeThrough(new TextDecoderStream())) it.heard.push(...[...part.matchAll(/event: (\w+)/g)].map(m => m[1])); it.ended = true; })().catch(() => { it.ended = true; }); return it; };
+    assert.equal((await fetch(`${w.url}/events`)).status, 404, 'not for strangers');
+    const a = await listen(anna), b = await listen(bob), o = await listen(w.owner), next = async act => { for (const x of [a, b, o]) x.heard.length = 0; await act(); await sleep(200); return [a, b, o].map(x => [...new Set(x.heard)].join()); };
+    await sleep(200);
+    assert.deepEqual(await next(() => anna.ask('expenses')), ['state', '', 'state'], 'a wish concerns its author and the owners');
+    assert.deepEqual(await next(() => w.share(anna)), ['state', 'state', 'state']);
+    assert.deepEqual(await next(() => bob.save('expense', { title: 'x', amount: 1, status: 'sent' })), ['tick', 'tick', 'tick']);
+    assert.deepEqual(await next(() => bob.rows('expense')), ['', '', ''], 'looking changes nothing');
+    await w.owner.call('dismiss', { user: bob.id });
+    await until(() => b.ended, 'removed, so it ends');
+    await anna.call('leave');
+    await until(() => a.ended, 'signed out, so it ends');
+    assert.equal(o.ended, false);
+    assert.equal(await w.stop('SIGTERM'), 0, 'open connections do not keep it from stopping');
+  });
+
   test('keeps what only owners may do to owners, and writes it down', async t => {
     const w = await world(t), anna = await w.person('Anna'), sent = { user: anna.id, version: 1, roles: ['owner'], name: 'Queen' };
     for (const fn of ['share', 'decline', 'invite', 'link', 'rename', 'roles', 'signout', 'dismiss']) await assert.rejects(anna.call(fn, sent), /Only an owner/, fn);
@@ -758,6 +776,25 @@ describe('the browser', { concurrency: 3 }, () => {
     await anna.app.getByText('approved').waitFor();
     assert.equal(await anna.app.locator('img').count(), 0);
     assert.equal(w.asked.length, 1);
+  });
+
+  test('hears of changes without asking, and asks when it cannot hear', async t => {
+    const w = await world(t);
+    await w.owner.ask('expenses'); await w.share();
+    const [free, blocked] = await Promise.all(['Anna', 'Bob'].map(async name => visit((await w.link(name)).url))), asked = [];
+    await blocked.route('**/events', route => route.abort()); await blocked.reload();
+    await free.app.getByText('Nothing yet').waitFor(); await blocked.app.getByText('Nothing yet').waitFor();
+    await sleep(1000);
+    free.on('request', r => asked.push(r.url()));
+    await sleep(4000);
+    assert.deepEqual(asked, [], 'nothing happens, so nothing is asked');
+    const from = Date.now();
+    await w.owner.ask('more'); await w.owner.call('rename', { user: (await w.owner.call('state')).me.id, name: 'Olivia' });
+    await until(() => asked.some(u => u.endsWith('/state')), 'it has heard');
+    assert.ok(Date.now() - from < 1500);
+    await w.owner.ask('again'); await w.share();
+    const { version } = await w.owner.call('state');
+    for (const page of [free, blocked]) await page.locator(`#stage iframe[src="/app/${version}"]`).waitFor();
   });
 
   test('has a version that breaks on odd records repaired before anyone gets it', async t => {

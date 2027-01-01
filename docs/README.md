@@ -25,7 +25,7 @@ docker build -t club .
 docker run -d --name club --restart unless-stopped --env-file .env -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --cap-drop ALL club
 ```
 
-For other people, put an HTTPS proxy or ingress in front that passes on the `Host` header. The app needs a host name of its own.
+For other people, put an HTTPS proxy or ingress in front that passes on the `Host` header. The app needs a host name of its own. Each open page keeps one connection to `/events`, over which it hears of changes. Let the proxy pass it on without collecting it first. If that does not work, pages ask every 1.5 seconds instead.
 
 | Setting | Meaning |
 |---|---|

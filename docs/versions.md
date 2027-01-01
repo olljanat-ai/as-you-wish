@@ -76,11 +76,11 @@ The container has two kinds of code:
 | Where it runs | On the server, and in the page around the app | Only in people's browsers, in a locked frame |
 | Changing it needs | A new container | A new row |
 
-1. **The page of the framework loads first.** It asks the server every 1.5 seconds which version this person should have. That is their own, or else the one everybody has.
+1. **The page of the framework loads first.** It asks the server which version this person should have, and asks again whenever the server says that something has changed. That is their own, or else the one everybody has.
 2. **It opens that version in a frame**, from the address `/app/<number>`. The server puts the page together from the row in the database, and makes the CSS for its Tailwind classes at that moment.
 3. **A wish becomes a new row.** The server sends the AI the current app and the wishes. The AI answers with new parts, or with small edits to the old ones. The server applies them to a copy, never to the version people are using.
 4. **The browser of the person who asked tries it out of sight.** If it passes, the pointer of that person moves.
-5. **The next time the page asks, it gets another number.** It loads the new frame beside the old one and then removes the old one. Whoever is in the middle of something gets a button instead, and keeps what they typed.
+5. **The next time the page asks, which is at once, it gets another number.** It loads the new frame beside the old one and then removes the old one. Whoever is in the middle of something gets a button instead, and keeps what they typed.
 6. **When an owner shares a version, the same happens to everyone.**
 
 The server never runs the app's code; to the server it is only text. The rules in `model` are data too. The server reads them for every request, so new rules count from the moment the pointer moves. That is why a change needs no restart, and why a mistake by the AI cannot stop the server.
