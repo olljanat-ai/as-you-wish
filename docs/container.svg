@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1050" viewBox="0 0 1480 1050">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="bold" fill="#000000" text-anchor="start"><tspan x="24" y="33.0">One app, one container</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#555555" text-anchor="start"><tspan x="24" y="59.3">The container can be thrown away and built again at any time: the data is in PostgreSQL, and the app is in Git.</tspan></text>
+<rect x="20" y="90" width="960" height="140" rx="2" fill="#f5f5f5" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="36" y="112.3">People's browsers</tspan></text>
+<rect x="50" y="135" width="390" height="70" rx="7" fill="#ede7f6" stroke="#5e35b1" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle"><tspan x="245" y="165.8">The app, written by the AI</tspan><tspan x="245" y="183.3">locked in: no network, no storage, no cookies</tspan></text>
+<rect x="560" y="135" width="390" height="70" rx="7" fill="#ffffff" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="755" y="165.8">The page around it, part of the framework</tspan><tspan x="755" y="183.3">sign-in, wishes, sharing, queue for owners</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#555555" text-anchor="middle"><tspan x="500" y="158.4">messages only</tspan></text>
+<rect x="1040" y="135" width="420" height="70" rx="7" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="1250" y="165.8">Company sign-in (OpenID Connect)</tspan><tspan x="1250" y="183.3">decides who gets in</tspan></text>
+<rect x="20" y="290" width="960" height="44" rx="4.4" fill="#d9480f" stroke="#a63a0b" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="500" y="317.2">Your HTTPS proxy or ingress</tspan></text>
+<rect x="20" y="390" width="960" height="420" rx="2" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0d47a1" text-anchor="start"><tspan x="36" y="795.5">Container of this one app: read-only, no root, nothing kept in it</tspan></text>
+<rect x="50" y="430" width="900" height="260" rx="26" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="500" y="547.0">The framework: one process</tspan><tspan x="500" y="564.5">allows each read and write by the rules, or refuses it</tspan><tspan x="500" y="582.0">never runs code written by the AI</tspan></text>
+<rect x="50" y="708" width="420" height="56" rx="5.6" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="260" y="731.8">app/</tspan><tspan x="260" y="749.3">the first version for a new database</tspan></text>
+<rect x="530" y="708" width="420" height="56" rx="5.6" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="740" y="731.8">sources/</tspan><tspan x="740" y="749.3">how to read other systems, written by people</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#a63a0b" text-anchor="start"><tspan x="1026" y="263.4">checks who signed in</tspan></text>
+<rect x="1040" y="480" width="420" height="60" rx="6" fill="#ede7f6" stroke="#5e35b1" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle"><tspan x="1250" y="505.8">Claude</tspan><tspan x="1250" y="523.3">gets the app and the wishes, never the records</tspan></text>
+<rect x="1040" y="560" width="420" height="60" rx="6" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="1250" y="585.8">Other systems, such as a CRM</tspan><tspan x="1250" y="603.3">read from time to time, once an owner has agreed</tspan></text>
+<rect x="1040" y="640" width="420" height="60" rx="6" fill="#ffffff" stroke="#616161" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="1250" y="665.8">Git repository of this app</tspan><tspan x="1250" y="683.3">gets every version that is shared with everyone</tspan></text>
+<rect x="1040" y="760" width="420" height="60" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="1250" y="785.8">Build and deploy, only when needed</tspan><tspan x="1250" y="803.3">a new framework version or a new data source</tspan></text>
+<rect x="20" y="880" width="960" height="130" rx="2" fill="#ffffff" stroke="#0078d4" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0b4a8b" text-anchor="start"><tspan x="36" y="995.5">PostgreSQL, outside the container</tspan></text>
+<rect x="50" y="905" width="900" height="60" rx="6" fill="#ffffff" stroke="#326ce5" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle"><tspan x="500" y="930.8">All data: people, records, wishes, versions, log</tspan><tspan x="500" y="948.3">a change is saved here before anyone gets an answer</tspan></text>
+<rect x="1040" y="850" width="420" height="180" rx="2" fill="#ffffff" stroke="#9e9e9e" stroke-width="1"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#424242" text-anchor="start"><tspan x="1056" y="871.3">Legend</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#000000" text-anchor="start"><tspan x="1134" y="908.4">What people do</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#e8590c" text-anchor="start"><tspan x="1134" y="942.4">Calls to other systems</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#424242" text-anchor="start"><tspan x="1134" y="976.4">The app as code</tspan></text>
+<text font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#6a1b9a" text-anchor="start"><tspan x="1134" y="1010.4">All data</tspan></text>
+<polyline points="440,170 549.2,170" fill="none" stroke="#616161" stroke-width="2"/>
+<polygon points="560,170 549.2,175.8 549.2,164.2" fill="#616161"/>
+<polyline points="950,156 1028,156" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="1040,156 1028,162.5 1028,149.5" fill="#1565c0"/>
+<polyline points="755,205 755,278" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="755,290 748.5,278 761.5,278" fill="#1565c0"/>
+<polyline points="755,334 754.9997374999999,418.0000000000586" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="754.9997,430 748.4997375000316,417.9999796875586 761.4997374999682,418.0000203125586" fill="#1565c0"/>
+<polyline points="950,456 1010,456 1010,187.5 1028,187.5" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1040,187.5 1028,194 1028,181" fill="#e8590c"/>
+<polyline points="950,509.99992 1028.0000000000048,509.9999893333333" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1040,510 1027.999994222227,516.4999893333307 1028.0000057777825,503.49998933333586" fill="#e8590c"/>
+<polyline points="950,590.0001 1028.0000000000075,590.0000133333333" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1040,590 1028.0000072222297,596.5000133333293 1027.9999927777853,583.5000133333373" fill="#e8590c"/>
+<polyline points="950,670.00002 1029.2000000000003,670.0000024" fill="none" stroke="#424242" stroke-width="2" stroke-dasharray="6 4"/>
+<polygon points="1040,670 1029.200001288889,675.8000023999998 1029.1999987111114,664.2000024000001" fill="#424242"/>
+<polyline points="1250,760 1250,710.8" fill="none" stroke="#424242" stroke-width="2" stroke-dasharray="6 4"/>
+<polygon points="1250,700 1255.8,710.8 1244.2,710.8" fill="#424242"/>
+<polyline points="1040,778 990.79999999994,778.0001639999999" fill="none" stroke="#424242" stroke-width="2" stroke-dasharray="6 4"/>
+<polygon points="980,778.0002 990.7999806666068,772.2001640000321 990.8000193332733,783.8001639999677" fill="#424242"/>
+<polyline points="500,690 500,893" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="500,905 493.5,893 506.5,893" fill="#6a1b9a"/>
+<polyline points="1060,904 1098,904" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+<polygon points="1110,904 1098,910.5 1098,897.5" fill="#1565c0"/>
+<polyline points="1060,938 1098,938" fill="none" stroke="#e8590c" stroke-width="2.5" stroke-dasharray="8 5"/>
+<polygon points="1110,938 1098,944.5 1098,931.5" fill="#e8590c"/>
+<polyline points="1060,972 1099.2,972" fill="none" stroke="#424242" stroke-width="2" stroke-dasharray="6 4"/>
+<polygon points="1110,972 1099.2,977.8 1099.2,966.2" fill="#424242"/>
+<polyline points="1060,1006 1098,1006" fill="none" stroke="#6a1b9a" stroke-width="2.5" stroke-dasharray="4 3"/>
+<polygon points="1110,1006 1098,1012.5 1098,999.5" fill="#6a1b9a"/>
+<ellipse cx="1006" cy="136" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="1006" y="140.6">1</tspan></text>
+<ellipse cx="779" cy="260" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="779" y="264.6">2</tspan></text>
+<ellipse cx="779" cy="358" rx="14" ry="14" fill="#1565c0" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="779" y="362.6">2</tspan></text>
+<ellipse cx="999" cy="492" rx="14" ry="14" fill="#e8590c" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="999" y="496.6">3</tspan></text>
+<ellipse cx="999" cy="572" rx="14" ry="14" fill="#e8590c" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="999" y="576.5">4</tspan></text>
+<ellipse cx="999" cy="652" rx="14" ry="14" fill="#424242" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="999" y="656.5">5</tspan></text>
+<ellipse cx="524" cy="852" rx="14" ry="14" fill="#6a1b9a" stroke="#ffffff" stroke-width="2"/>
+<text font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle"><tspan x="524" y="856.5">6</tspan></text>
+</svg>

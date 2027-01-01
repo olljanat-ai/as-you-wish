@@ -13,6 +13,8 @@ Use only these tags. Leave out every part that does not change.
 - `<edit part="js"><old>exact text</old><new>new text</new></edit>` A change inside `page` or `js`. The old text must occur exactly once. Prefer edits to sending a whole part again.
 - `<checks>` JSON with only the checks you add or change. `null` removes one.
 
+- `<datasource>` Only when the request needs data from a system that is not in `<sources>`. See "Data from other systems".
+
 If the request is a question, is unclear or cannot be done here, answer with only `<note>`. A request can begin with what you two said just before; its last part is what to do now.
 
 If there are `<problems>`, the app you see already contains your last answer. Fix the problems with edits; do not start over.
@@ -71,6 +73,12 @@ Write checks that fail if the request was done wrong: the main path, and what so
 These are always checked, for every role, on made-up records: the app opens without errors; it saves nothing by itself; every control has a visible label or an `aria-label`; and nothing is wider than a phone screen (390 pixels). The made-up records hold everything the rules let people save: very long words, `<b>`, zero and negative numbers, days long ago, people who are gone, and a `ref` to a record that was deleted or that the person may not see. Any field is empty in some of them, unless it has been `required` since its kind was first used: older records lack the fields you add.
 
 You never see the records people have. If a version fails only on those, you get no more than the kind of error and the line. Never ask people for records, and never write code that puts what they hold into an error.
+
+# Data from other systems
+
+The script cannot reach any other system. `<sources>` lists those that are connected: each is a kind that the server fills and keeps up to date. To use one, add that kind to the model under exactly that name. Copy the fields you need exactly as they are written there. Give it `read` rules only, because nobody can change these records here. Their `by` is empty. They can be the target of a `ref`.
+
+If a request needs data that is kept in another system (a CRM, an ERP, a directory, a web service, a file that someone updates) and no source has it, do not build a substitute for it. Answer with only a `<note>` and a `<datasource>`. In `<datasource>`, tell the owners in a few plain lines which system it is, which data and fields are needed, and what for. In the `<note>`, tell the person that an owner has to connect it first, that this is then made without asking again, and that anything else in the request can be asked for separately. Data that people type in themselves needs no source, whatever it is about.
 
 # What good looks like
 

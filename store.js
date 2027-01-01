@@ -3,10 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Refused, SYSTEM, allows, checkValue, own, same } from './rules.js';
 
-export function open(file, records) {
-  const db = new DatabaseSync(file);
-  db.exec(`PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS record(id TEXT PRIMARY KEY, kind TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL, rev INTEGER NOT NULL, data TEXT NOT NULL);
+export function open(records) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE IF NOT EXISTS record(id TEXT PRIMARY KEY, kind TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL, rev INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS record_kind ON record(kind);
     CREATE TABLE IF NOT EXISTS log(at TEXT NOT NULL, user TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, before TEXT, after TEXT);`);
   const put = records && db.prepare('INSERT INTO record VALUES(?,?,?,?,?,?)');

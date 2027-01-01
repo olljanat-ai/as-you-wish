@@ -1,0 +1,124 @@
+# One app, one container
+
+![People reach the container through an HTTPS proxy and sign in with the company. The container calls Claude, other systems and Git, and keeps all data in PostgreSQL outside of it.](container.svg)
+
+Each app has its own repository, container and database. The container holds the framework and is read-only. You can delete it at any moment: the data is in PostgreSQL, and the app is in Git.
+
+## Start an app
+
+1. Make a repository for the app from this one, with “Use this template” or a fork. Keep it private if the app is.
+2. Write a file `.env` next to `compose.yaml`. It never goes into Git or into the image.
+
+   ```sh
+   DB_PASSWORD=...            # letters and digits only, because it becomes part of an address
+   ANTHROPIC_API_KEY=...
+   ```
+
+3. Run `docker compose up -d --build`, then `docker compose logs app`. Open the sign-in link it prints.
+
+Compose starts PostgreSQL as well, and keeps its data in a volume. To use a database server you already have, run only the image and set `DATABASE_URL`:
+
+```sh
+docker build -t club .
+docker run -d --name club --restart unless-stopped --env-file .env -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --cap-drop ALL club
+```
+
+For other people, put an HTTPS proxy or ingress in front that passes on the `Host` header. The app needs a host name of its own.
+
+| Setting | Meaning |
+|---|---|
+| `DATABASE_URL` | `postgres://user:password@host/database?sslmode=verify-full`. One database for each app. Compose sets it. |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | The key, and a model if it should not be the newest Claude Opus |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_OWNERS` | Company sign-in, see below |
+| `GIT_REMOTE`, `GIT_BRANCH`, `GIT_TOKEN`, `GIT_USER` | Where the app is written to, see below |
+| `PORT`, `HOST` | Where it listens. In the image: `3000`, `0.0.0.0` |
+
+## Company sign-in
+
+Works with any OpenID Connect provider, such as Entra ID, Okta, Google or Keycloak.
+
+1. Register a web app there, with the redirect address `https://club.example.com/sso/back`.
+2. Set the issuer, client and secret. For Entra ID the issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`.
+3. Set `OIDC_OWNERS` to the email addresses of the first owners, separated by commas. They can make others owners under **Manage**.
+
+- **The provider decides who gets in.** Everyone it lets through becomes a member. To limit that, assign the app to a group there.
+- **Sign-in links are switched off**, so there is no way in that the company does not control.
+- **A sign-in ends after 12 hours.** Whoever leaves the company is out by then. An owner can remove someone at once.
+- **Only use a provider where people cannot choose their own email address**, because that is what makes someone an owner. An address the provider marks as not verified does not count.
+- **If sign-in is broken**, `docker kill -s USR2 club` prints a link for an owner in the log. It works once, within an hour.
+
+## Data from other systems
+
+Anyone can wish for it, but nothing gets connected because of a wish.
+
+1. Someone asks, for example, “Let people pick the customer from our CRM”.
+2. The AI builds nothing. It writes down which system, data and fields are needed, and the wish waits under **Manage → Data from other systems**.
+3. An owner declines it, or has it connected: someone adds a file to `sources/` in the repository of the app, and the container is built and deployed again.
+4. The owner presses **It is connected, build it**. Now the AI gets the name and the fields of the source, and the wish goes its usual way.
+
+The name of the file becomes the name of the data. This is `sources/customer.js`:
+
+```js
+export default {
+  about: 'Customers from the CRM',
+  fields: { name: { type: 'text', required: true, max: 200 }, city: { type: 'text' } },
+  minutes: 15, // how often it is read
+  async read() {
+    const res = await fetch('https://crm.example.com/customers', { headers: { authorization: `Bearer ${process.env.CRM_TOKEN}` } });
+    if (!res.ok) throw new Error(`the CRM answered ${res.status}`);
+    return (await res.json()).map(c => ({ id: c.id, name: c.name, city: c.city }));
+  },
+};
+```
+
+- **This is the one place for code on the server**, so people write and review it. It can use every setting of the container, so put its key in `.env` too.
+- **Fields** can be `text`, `number`, `bool`, `date`, `time` or `choice`. Every row needs an `id` that stays the same.
+- **The app only reads it.** Nobody can change these records here, and nothing is written back.
+- **Only owners see new data until it is shared.** This also holds for a new field of a source that is already in use, and for whoever asked.
+- **The AI gets the names and fields, never the records.**
+- **If a read fails or one row is wrong**, the last good records stay, and owners see why.
+
+## Git, and building the container again
+
+Set `GIT_REMOTE` to the HTTPS address of the repository and `GIT_TOKEN` to a token that may write to this one repository only.
+
+- **Each time an owner shares a version, or goes back to one, it is committed** to `app/`: the rules, the page, the script and the checks. The message is what the AI says about the change.
+- **Records, people and wishes never go to Git.** Who asked and who agreed is in the database, under the version number in the message.
+- **Sharing does not wait for Git.** If Git is away, it is tried again every minute, and owners see that.
+
+People get changes without a new container. Build one only for a new framework version, a new data source or security updates of the base image:
+
+```sh
+git pull && docker compose up -d --build
+```
+
+What the container does with `app/` when it starts:
+
+| The database | What people get |
+|---|---|
+| is new | The app from Git. This is how you make a second installation, or start again after losing everything. |
+| has data | What everyone had before. The container may be older than that, so it never overrules the database. |
+
+Three things follow from this:
+
+- **Do not change `app/` by hand.** An existing database ignores it and says so in the log, and the next share overwrites it. Say what you want as a wish.
+- **Do not deploy on every commit.** Commits that only touch `app/` are already live.
+- **Let only one installation write to a branch.** Leave `GIT_REMOTE` out of test installations.
+
+To update the framework, merge it into the repository of the app. Apps only change `app/` and `sources/`, so there is nothing to clash with.
+
+## The database
+
+- **Nothing is answered before it is saved.** The process works on a copy in memory and commits each change to PostgreSQL before anyone hears of it.
+- **One container per database.** A second one waits until the first has stopped. In Kubernetes use one replica and the strategy `Recreate`, or an update never finishes.
+- **If the connection is lost, the process stops** and has to be started again, as `--restart` does. It then loads everything fresh. Pages that are open wait and keep what people type.
+- **The connection must be direct.** A pooler that shares connections between transactions does not work.
+- **Do not change data in PostgreSQL while the app runs.** It would not notice, and could overwrite it. Reading is fine, for example for reports: `SELECT data::json->>'title' FROM app_record WHERE kind='expense'`.
+- **Tables are made and extended by the app itself**, and all begin with `app_`.
+- **Back up with the tools of PostgreSQL**, such as `docker compose exec -T db pg_dump -U postgres -Fc postgres > club.dump`. Git has the app, but not the data.
+
+## Limits
+
+- All records must fit into the memory of the one process. Plan for up to some ten thousand records of a kind.
+- Data of earlier versions of this framework, which kept it in an SQLite file, is not taken over.
+- Sources are read on a schedule, so what people see can be as old as `minutes` says.

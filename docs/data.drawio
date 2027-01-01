@@ -62,7 +62,7 @@
         <mxCell id="xl" value="refused" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=12;fontFamily=Helvetica;html=0;whiteSpace=wrap;fontColor=#c62828;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="1100" y="237" width="80" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="db" value="Records in the database file of the app" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#ffffff;strokeColor=#0078d4;fontColor=#0b4a8b;" vertex="1" parent="1">
+        <mxCell id="db" value="Records in the database of the app" style="rounded=1;arcSize=2;absoluteArcSize=1;container=1;collapsible=0;align=left;spacingLeft=12;spacingTop=6;spacingBottom=8;fontSize=15;fontStyle=1;fontFamily=Helvetica;html=0;whiteSpace=wrap;verticalAlign=top;fillColor=#ffffff;strokeColor=#0078d4;fontColor=#0b4a8b;" vertex="1" parent="1">
           <mxGeometry x="20" y="400" width="1170" height="262" as="geometry" />
         </mxCell>
         <mxCell id="ag" style="endArrow=block;endFill=1;html=0;rounded=0;strokeWidth=2.5;strokeColor=#6a1b9a;dashed=1;dashPattern=4 3;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gate" target="db">

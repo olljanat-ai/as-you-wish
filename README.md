@@ -6,95 +6,43 @@ There is no project, release, test environment or migration to wait for. The wis
 
 ## Run it
 
-You need Node 22.13 or newer.
+You need Docker with Compose. Write a file `.env`:
 
 ```sh
-npm install
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-npm start
-```
-
-Open the sign-in link it prints and say what the app should do. Invite people under **Manage**.
-
-| Setting | Meaning | Default |
-|---|---|---|
-| `DB` | The file that holds everything: people, records, versions, log | `app.db` |
-| `PORT`, `HOST` | Where it listens | `3000`, `127.0.0.1` |
-| `ANTHROPIC_MODEL` | Pins a model | the newest Claude Opus |
-
-Every member can ask for changes, so set a spending limit in the Claude Console. `node server.js link` makes a new sign-in link for an owner who lost theirs.
-
-`npm test` starts real servers and real browsers; only the AI is a stand-in. It needs `npx playwright install chromium` once.
-
-## Run it on a shared web server
-
-![The web server passes each host name on to one process with its own database file. Only that process calls the Claude API, and the records people have saved are never sent.](docs/server.svg)
-
-One copy of this code runs any number of apps, next to the other sites on the server. Each app is one process with its own database file, people and host name. It needs about 75 MB of memory, and 100 open pages use less than 5 % of one processor core.
-
-You need Node 22.13 or newer, and the right to add a service and a site. Hosting that only runs PHP is not enough.
-
-**Once for the server:**
-
-```sh
-git clone https://github.com/olljanat-ai/ai-coding-framework /opt/ai-apps
-cd /opt/ai-apps && npm ci --omit=dev
-```
-
-```ini
-# /etc/systemd/system/ai-app@.service
-[Unit]
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-WorkingDirectory=/opt/ai-apps
-ExecStart=/usr/bin/node server.js
-EnvironmentFile=/etc/ai-apps/%i.env
-Environment=DB=/var/lib/ai-apps/%i/app.db
-StateDirectory=ai-apps/%i
-StateDirectoryMode=0700
-# Each app gets a user of its own, which can write only to the folder above.
-DynamicUser=yes
-User=ai-app-%i
-ProtectHome=yes
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-**Once for each app**, here `club`:
-
-```sh
-# /etc/ai-apps/club.env (chmod 600, because of the key)
-PORT=3001
-ANTHROPIC_API_KEY=...
-```
-
-```nginx
-# /etc/nginx/conf.d/club.conf
-server {
-  listen 443 ssl;
-  server_name club.example.com;
-  ssl_certificate /etc/ssl/club.pem;
-  ssl_certificate_key /etc/ssl/club.key;
-  location / {
-    proxy_pass http://127.0.0.1:3001;
-    proxy_set_header Host $host;
-  }
-}
+DB_PASSWORD=...         # letters and digits only
+ANTHROPIC_API_KEY=...   # from https://platform.claude.com
 ```
 
 ```sh
-systemctl enable --now ai-app@club
-systemctl reload nginx
-journalctl -u ai-app@club   # shows the sign-in link: put https://club.example.com in place of http://localhost:3001
+docker compose up -d --build
+docker compose logs app
 ```
 
-- HTTPS and a host name of its own are required. A folder of another site does not work: browsers keep apps apart by host name.
-- Back up with `sqlite3 /var/lib/ai-apps/club/app.db ".backup club.db"`. To restore, stop the app and use `.restore` in place of `.backup`. Do not copy the file itself, in either direction: what was saved last is in a second file next to it.
-- Only a new version of this framework needs a restart: `git pull && npm ci --omit=dev && systemctl restart 'ai-app@*'`. An app is away for less than a second, and nobody loses what they are typing.
+Open the sign-in link in the log and say what the app should do. Invite people under **Manage**. Every member can ask for changes, so set a spending limit in the Claude Console.
+
+## One app, one container
+
+![People reach the container through an HTTPS proxy and sign in with the company. The container calls Claude, other systems and Git, and keeps all data in PostgreSQL outside of it.](docs/container.svg)
+
+- **Each app has its own repository, container and database.** The framework is part of the container.
+- **All data is in PostgreSQL**, outside the container.
+- **People sign in with their company account** (OpenID Connect).
+- **Data from other systems is wished for like anything else**, but it waits in a queue until an owner agrees and someone has connected it.
+- **Every shared version is written to Git.** The container can be built from there when it is needed, not for every change.
+
+[docs/container.md](docs/container.md) says how to set up each of these.
+
+## Develop the framework
+
+You need Node 22.13 or newer and a PostgreSQL for the tests. They start real servers and real browsers; only the AI and the company's sign-in are stand-ins.
+
+```sh
+npm install && npx playwright install chromium
+docker run -d -e POSTGRES_PASSWORD=test -p 127.0.0.1:5433:5432 postgres:17-alpine -c fsync=off -c max_connections=200
+npm test   # TEST_DATABASE_URL names another server
+```
+
+To run it without a container, set `DATABASE_URL` and `ANTHROPIC_API_KEY`, or sign in with `ant auth login`, and use `npm start`.
 
 ## How a wish becomes a version
 
@@ -136,7 +84,7 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 | A test environment with test data | Every change is tried by the browser that will run it. The records for it are made up from the rules: whatever the rules let people save is in there, empty, longest, oldest and strangest. |
 | Database migrations | A name keeps one meaning forever, in every version. Old and new versions work on the same data side by side. |
 | Merging code | When everyone's version moves on, the same wishes are built again on top of it. |
-| Server code | There is none to write, so there is none to get wrong. |
+| Server code | The AI writes none, so there is none to get wrong. People write only what reads other systems. |
 | Code review | People approve wishes and access, not code. |
 | A new programming language for AI | Not needed. Models already write HTML and JavaScript well. The only new language is the access rules, because a person must be able to approve those: they are data, always end, and read as sentences. |
 
@@ -147,16 +95,17 @@ Nothing rewrites all old records in one go. Old values are carried over one at a
 - **A private version can add, but never loosen.** Everybody's version must allow it too. That also holds for old data that everybody's version no longer shows.
 - **Code from the AI runs locked in.** It has no network, cookies or storage, cannot open anything by itself, and can only save right after the person clicks or types. It never runs on the server.
 - **Owners see everything that reached the AI** from a person, because a wish is the way to smuggle in an instruction.
-- **Everything is logged** in the database, before and after: every record, and everything owners do.
+- **Data from other systems needs an owner twice**: once to connect it, and once before anyone but owners sees any of it.
+- **Everything people do is logged** in the database, before and after: every record, and everything owners do.
 
 `test.js` attacks each of these. After every test it also compares everything the AI was sent with everything that is stored.
 
 ## What it cannot do yet
 
-- No email, file uploads, payments, scheduled jobs or connections to other systems, and nothing computed in secret: what the script works out, the person's browser works out.
-- Sign-in is by one-time links. There is no company sign-in and no password or passkey.
-- It runs whole apps. It is not a library for an app you already have: no other site can show it inside its own page, other systems cannot call it, and people sign in to each app separately.
-- Each app is one process with one SQLite file, which must be on a local disk. Lists are read whole, so it suits up to some ten thousand records of a kind.
+- No email, file uploads, payments, scheduled jobs or writing to other systems, and nothing computed in secret: what the script works out, the person's browser works out.
+- Without company sign-in, people get in with one-time links. There is no password or passkey.
+- It runs whole apps. It is not a library for an app you already have: no other site can show it inside its own page, and other systems cannot call it.
+- Each app is one process that keeps a copy of its data in memory. Lists are read whole, so it suits up to some ten thousand records of a kind.
 - Rules cannot compare records with each other, except to keep them unique. For example, only the script can notice that two bookings overlap.
 - A version that runs on real records could in theory signal to one being tried out next to it, for example through timing. Both would have to be written to do that.
 - An approved version acts with the rights of whoever uses it. The rules limit that and the log shows it, but the code itself has been checked only by the AI and by its checks.

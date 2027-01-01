@@ -16,7 +16,7 @@ iframe { display: block; border: 0; width: 100%; height: 100%; }
 
 button, input, textarea, a.key { font: inherit; color: inherit; background: var(--back); border: 1px solid var(--edge); border-radius: .5rem; padding: .45rem .8rem; }
 button { cursor: pointer; white-space: nowrap; }
-.key { background: var(--key); border-color: var(--key); color: var(--on-key); text-decoration: none; }
+.key, a.key { background: var(--key); border-color: var(--key); color: var(--on-key); text-decoration: none; }
 :focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
 
 footer { display: grid; gap: .5rem; padding: .6rem .8rem; background: var(--soft); border-top: 1px solid var(--line); }
@@ -47,3 +47,4 @@ article p, article ul { margin: 0; } article ul { padding-left: 1.2rem; overflow
 .dim { color: var(--dim); } .added { color: var(--good); } .removed { color: var(--bad); }
 .row label { display: inline-flex; gap: .3rem; align-items: center; }
 .row input[readonly] { flex: 1 1 100%; }
+.lines { white-space: pre-line; }

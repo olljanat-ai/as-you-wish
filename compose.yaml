@@ -1,0 +1,23 @@
+# One app and its database on one machine. Settings are in .env, see docs/container.md.
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://postgres:${DB_PASSWORD:?set it in .env}@db/postgres
+    ports: ["127.0.0.1:${PUBLISH:-3000}:3000"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set it in .env}
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"], interval: 2s, retries: 30 }
+    restart: unless-stopped
+volumes:
+  data:

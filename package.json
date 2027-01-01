@@ -10,7 +10,9 @@
     "test": "node --disable-warning=ExperimentalWarning --test"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
+    "@anthropic-ai/sdk": "^1.25.0",
+    "openid-client": "^6.9.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "playwright": "1.63.0"

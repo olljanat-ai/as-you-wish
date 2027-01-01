@@ -1,16 +1,18 @@
-// Runs the real server and the real pages. Only the AI is a stand-in, which says what each test tells it to.
+// Runs the real server, the real pages and a real PostgreSQL. Only the AI and the company's sign-in are stand-ins.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createSocket } from 'node:dgram';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import pg from 'pg';
 import { EMPTY, PROMPT, apply, review } from './ai.js';
+import { readApp } from './git.js';
 import { checkValue, facts, problems, samples } from './rules.js';
 import { access, open } from './store.js';
 
@@ -21,10 +23,14 @@ const answer = ({ note = 'Done.', model, page, js, checks = { [note]: [['see', '
 const withKinds = (model, kinds) => ({ ...model, kinds: { ...model.kinds, ...kinds } });
 const listen = server => new Promise(done => server.listen(0, '127.0.0.1', () => done(server.address().port)));
 
+const SERVER = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:test@127.0.0.1:5433/postgres';
+async function sql(url, text) { const c = new pg.Client({ connectionString: url }); await c.connect(); try { return (await c.query(text)).rows; } finally { await c.end(); } }
+
 // ---- A server with its own data. `think` gets what the AI would get and returns what it answers.
 
-async function world(t, think = () => EXAMPLE) {
-  const asked = [], answered = [], dir = mkdtempSync(join(tmpdir(), 'app-'));
+async function world(t, think = () => EXAMPLE, more = {}) {
+  const asked = [], answered = [], name = `t${randomUUID().replaceAll('-', '')}`, url = Object.assign(new URL(SERVER), { pathname: name }).href;
+  await sql(SERVER, `CREATE DATABASE ${name}`);
   const ai = createServer(async (req, res) => {
     const json = (status, value) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
     if (req.url.startsWith('/v1/models')) return json(200, { data: [{ id: 'claude-opus-test', type: 'model' }], has_more: false });
@@ -45,32 +51,33 @@ async function world(t, think = () => EXAMPLE) {
     event('message_stop', {});
     res.end();
   });
-  const env = { PATH: process.env.PATH, DB: join(dir, 'app.db'), PORT: 0, ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${await listen(ai)}` };
-  const w = { asked, log: '', db: env.DB };
+  const env = { PATH: process.env.PATH, DATABASE_URL: url, PORT: 0, ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://127.0.0.1:${await listen(ai)}`, ...more };
+  const w = { asked, log: '', sql: text => sql(url, text), env };
   w.start = async () => {
     const from = w.log.length;
     w.server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], { cwd: import.meta.dirname, env });
     for (const out of [w.server.stdout, w.server.stderr]) out.on('data', d => { w.log += d; });
-    while (!/Running at \S+\n/.test(w.log.slice(from)) || !/#join=\S+\n/.test(w.log)) { assert.equal(w.server.exitCode, null, w.log); await sleep(10); }
+    while (!/Running at \S+\n/.test(w.log.slice(from)) || !(env.OIDC_ISSUER || /#join=\S+\n/.test(w.log))) { assert.equal(w.server.exitCode, null, w.log); await sleep(10); }
     w.url = w.log.slice(from).match(/Running at (\S+)/)[1];
   };
-  w.stop = () => new Promise(done => { w.server.once('exit', done); w.server.kill('SIGKILL'); });
+  w.stop = (signal = 'SIGKILL') => new Promise(done => { if (w.server.exitCode !== null || w.server.signalCode) return done(w.server.exitCode); w.server.once('exit', done); w.server.kill(signal); });
   t.after(async () => {
+    if (w.server.exitCode) t.diagnostic(w.log); // it stopped by itself, and this says why
     await w.stop(); ai.close(); ai.closeAllConnections();
-    const db = new DatabaseSync(env.DB), all = sql => db.prepare(sql).all();
+    const [users, records, versions] = await Promise.all(['SELECT id, name FROM app_user', 'SELECT id, data FROM app_record', 'SELECT request FROM app_version'].map(w.sql));
     // Whatever a test was about: of all that is stored, the AI was sent only what it had said itself or what someone wrote in a wish.
-    const stored = [...all('SELECT id, name FROM user').flatMap(u => [u.id, u.name]), ...all('SELECT id, data FROM record').flatMap(r => [r.id, ...Object.values(JSON.parse(r.data)).flat()])];
-    const open = [...answered, ...all('SELECT request FROM version').map(v => v.request)].join('\n');
+    const stored = [...users.flatMap(u => [u.id, u.name]), ...records.flatMap(r => [r.id, ...Object.values(JSON.parse(r.data)).flat()])];
+    const open = [...answered, ...versions.map(v => v.request)].join('\n');
     const leaked = stored.filter(v => typeof v === 'string' && !open.includes(v) && asked.some(a => a.includes(v)));
-    db.close(); rmSync(dir, { recursive: true });
+    await sql(SERVER, `DROP DATABASE ${name} WITH (FORCE)`);
     assert.deepEqual(leaked, [], 'the AI was sent production data');
   });
   await w.start();
 
-  const post = (fn, sent, headers) => fetch(`${w.url}/${fn}`, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', ...headers }, body: JSON.stringify(sent ?? {}) });
-  const signIn = async link => {
-    const cookie = (await post('join', { token: link })).headers.get('set-cookie').split(';')[0];
-    const call = async (fn, sent) => { const res = await post(fn, sent, { cookie }), got = await res.json(); if (!res.ok) throw Object.assign(new Error(got.error), { status: res.status }); return got; };
+  w.post = (fn, sent, headers) => fetch(`${w.url}/${fn}`, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', ...headers }, body: JSON.stringify(sent ?? {}) });
+  w.signIn = async link => w.as((await w.post('join', { token: link })).headers.get('set-cookie').split(';')[0]);
+  w.as = cookie => {
+    const call = async (fn, sent) => { const res = await w.post(fn, sent, { cookie }), got = await res.json(); if (!res.ok) throw Object.assign(new Error(got.error), { status: res.status }); return got; };
     // Plays the browser that tries a version before its author gets it. `failures` is what it reports.
     const settled = async (failures = () => []) => {
       for (const end = Date.now() + 8000; Date.now() < end; await sleep(15)) {
@@ -83,10 +90,9 @@ async function world(t, think = () => EXAMPLE) {
     return { call, cookie, settled, ask: async (request, failures) => { await call('ask', { request }); return settled(failures); },
       rows: async (kind, on) => (await call('list', { kind, on })).rows, save: (kind, record, on) => call('save', { kind, record, on }) };
   };
-  w.post = post;
   w.link = async name => { const { user, link } = await w.owner.call('invite', { name }); return { id: user, url: `${w.url}/#join=${link}`, link }; };
-  w.person = async name => { const { id, link } = await w.link(name); return { id, ...await signIn(link) }; };
-  w.owner = await signIn(w.log.match(/#join=(\S+)/)[1]);
+  w.person = async name => { const { id, link } = await w.link(name); return { id, ...await w.signIn(link) }; };
+  if (!env.OIDC_ISSUER) w.owner = await w.signIn(w.log.match(/#join=(\S+)/)[1]);
   w.share = async (who = w.owner) => w.owner.call('share', { version: (await who.call('state')).version });
   return w;
 }
@@ -98,7 +104,7 @@ describe('rules', () => {
   const everyone = (db, ...models) => Object.fromEntries(people.map(me => [me.id, access({ db, models, people, me })]));
 
   test('decide whatever is sent', () => {
-    const { anna, bob, mia, max } = everyone(open(':memory:'), EXPENSES.model), taxi = { title: 'Taxi', amount: 12, status: 'sent' };
+    const { anna, bob, mia, max } = everyone(open(), EXPENSES.model), taxi = { title: 'Taxi', amount: 12, status: 'sent' };
     const { id, rev, by } = anna.save('expense', { ...taxi, by: 'bob', at: '2000-01-01' });
     assert.equal(by, 'anna', 'nobody can add something in the name of someone else');
     for (const wrong of [{ status: 'approved' }, { amount: -1 }, { amount: '12' }, { amount: null }, { title: '' }, { title: 'x'.repeat(201) }, { paid: true }, { status: 'x' }]) assert.throws(() => anna.save('expense', { ...taxi, ...wrong }));
@@ -121,7 +127,7 @@ describe('rules', () => {
       task: { fields: { title: { type: 'text' }, project: { type: 'ref', to: 'project', required: true }, doer: { type: 'person' }, due: { type: 'date' } },
         read: [{ who: 'project.members' }], create: [{ who: 'project.members', to: { doer: [null, 'me'] } }], update: [{ who: 'project.members' }] } } };
     assert.deepEqual(problems(model), []);
-    const { anna, bob, mia } = everyone(open(':memory:'), model);
+    const { anna, bob, mia } = everyone(open(), model);
     const [a, b] = [['A', ['anna', 'mia']], ['B', ['bob', 'mia']]].map(([name, members]) => mia.save('project', { name, members }));
     assert.throws(() => mia.save('project', { name: 'A', members: ['mia'] }), /already is one with the same name/);
     const task = anna.save('task', { title: 'x', project: a.id, doer: 'anna', due: '2027-02-28' });
@@ -135,7 +141,7 @@ describe('rules', () => {
   });
 
   test('let two versions share records, because a save keeps what its version does not know', () => {
-    const db = open(':memory:'), newer = withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, project: { type: 'text' } } } });
+    const db = open(), newer = withKinds(EXPENSES.model, { expense: { ...EXPENSES.model.kinds.expense, fields: { ...EXPENSES.model.kinds.expense.fields, project: { type: 'text' } } } });
     const { anna } = everyone(db, newer, EXPENSES.model), { mia } = everyone(db, EXPENSES.model);
     const { id, rev } = anna.save('expense', { title: 'Taxi', amount: 12, status: 'sent', project: 'X' });
     assert.equal('project' in mia.save('expense', { id, rev, status: 'approved' }), false);
@@ -231,8 +237,7 @@ describe('the server', { concurrency: 4 }, () => {
     await assert.rejects(anna.rows('expense'), /There is no/, 'a role of a private version gives nothing yet');
     await w.owner.call('roles', { user: anna.id, roles: ['owner'] });
     assert.ok((await anna.call('state')).owner);
-    const { DatabaseSync } = await import('node:sqlite');
-    const log = new DatabaseSync(w.db).prepare(`SELECT kind, after FROM log WHERE kind LIKE '/%'`).all();
+    const log = await w.sql(`SELECT kind, after FROM app_log WHERE kind LIKE '/%' ORDER BY n`);
     assert.deepEqual(log.map(l => l.kind), ['/invite', '/roles', '/roles']);
   });
 
@@ -399,6 +404,236 @@ describe('the server', { concurrency: 4 }, () => {
   });
 });
 
+// ---- One app in one container: everything that must survive it, or come from outside
+
+const folder = (t, files = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) { mkdirSync(join(dir, name, '..'), { recursive: true }); writeFileSync(join(dir, name), text); }
+  return dir;
+};
+const until = async (is, what) => { for (const end = Date.now() + 8000; Date.now() < end; await sleep(20)) { const got = await is(); if (got) return got; } throw new Error(`never happened: ${what}`); };
+
+// A company's sign-in server. `who` is the person at the keyboard, `bend` changes the token it gives out.
+async function company(t) {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }), idp = { who: { sub: 'a1', name: 'Anna', email: 'anna@example.com' }, key: privateKey, bend: x => x }, codes = new Map();
+  const part = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, idp.url), json = v => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (url.pathname === '/.well-known/openid-configuration') return json({ issuer: idp.url, authorization_endpoint: idp.url + '/auth', token_endpoint: idp.url + '/token', jwks_uri: idp.url + '/keys', response_types_supported: ['code'], id_token_signing_alg_values_supported: ['RS256'], subject_types_supported: ['public'] });
+    if (url.pathname === '/keys') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] });
+    if (url.pathname === '/auth') {
+      const q = Object.fromEntries(url.searchParams), code = randomUUID();
+      codes.set(code, { ...q, who: idp.who });
+      return res.writeHead(302, { location: `${q.redirect_uri}?code=${code}&state=${q.state}` }).end();
+    }
+    let body = ''; for await (const x of req) body += x;
+    const sent = new URLSearchParams(body), q = codes.get(sent.get('code')), now = Math.floor(Date.now() / 1000);
+    codes.delete(sent.get('code'));
+    if (!q || createHash('sha256').update(sent.get('code_verifier')).digest('base64url') !== q.code_challenge) return res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"invalid_grant"}');
+    const token = `${part({ alg: 'RS256', kid: 'k' })}.${part(idp.bend({ iss: idp.url, aud: 'app', iat: now, exp: now + 60, nonce: q.nonce, ...q.who }))}`;
+    json({ access_token: 'x', token_type: 'Bearer', id_token: `${token}.${sign('sha256', Buffer.from(token), idp.key).toString('base64url')}` });
+  });
+  idp.url = `http://127.0.0.1:${await listen(server)}`;
+  idp.env = { OIDC_ISSUER: idp.url, OIDC_CLIENT_ID: 'app', OIDC_CLIENT_SECRET: 'secret', OIDC_OWNERS: 'boss@example.com, Anna@Example.com' };
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  // Plays a browser that follows the redirects. Gives the session cookie, or the answer that refused it.
+  idp.enter = async (w, who, { keep } = {}) => {
+    if (who) idp.who = who;
+    const hop = (url, cookie) => fetch(url, { redirect: 'manual', headers: cookie ? { cookie } : {} }), first = await hop(w.url + '/sso'), cookie = first.headers.get('set-cookie').split(';')[0];
+    const answer = (await hop(first.headers.get('location'))).headers.get('location'), last = await hop(answer, keep ?? cookie);
+    return { status: last.status, answer, cookie, text: await last.text(), session: last.headers.getSetCookie().find(c => c.startsWith('s='))?.split(';')[0] };
+  };
+  return idp;
+}
+
+describe('the container', { concurrency: 4 }, () => {
+  test('keeps nothing of its own: whatever was answered is in the database', async t => {
+    const w = await world(t);
+    await w.owner.ask('expenses'); await w.share();
+    const anna = await w.person('Anna \0\ud800'); // neither can be stored in PostgreSQL
+    const saved = await Promise.all(Array.from({ length: 30 }, (_, i) => anna.save('expense', { title: `T${i} \0\ud800`, amount: i, status: 'sent' })));
+    const order = (await anna.rows('expense')).map(r => r.id).filter(id => id !== saved[3].id);
+    await anna.call('remove', { kind: 'expense', id: saved[3].id });
+    await w.stop(); // killed right after the answer
+    assert.equal((await w.sql('SELECT count(*)::int n FROM app_record'))[0].n, 29);
+    assert.equal((await w.sql('SELECT count(*)::int n FROM app_log WHERE before IS NOT NULL AND after IS NULL'))[0].n, 1);
+    await w.start();
+    assert.deepEqual((await anna.rows('expense')).map(r => r.id), order, 'in the same order');
+    await anna.save('expense', { title: 'After', amount: 1, status: 'sent' });
+    assert.equal(await w.stop('SIGTERM'), 0);
+    const log = await w.sql('SELECT n FROM app_log');
+    assert.equal(new Set(log.map(l => l.n)).size, log.length);
+    assert.equal(log.length, 34, 'share, invite, 30 added, one removed, one more: nothing logged was overwritten after the restart');
+  });
+
+  test('never runs twice on one database, and stops when it loses it', async t => {
+    const w = await world(t), old = w.server;
+    w.start().catch(() => {});
+    await until(() => w.log.includes('Waiting for it to stop'), 'the second one waits');
+    assert.equal((await w.sql("SELECT count(*)::int n FROM pg_locks WHERE locktype='advisory' AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"))[0].n, 1);
+    const from = w.log.length;
+    old.kill('SIGTERM');
+    await until(() => w.log.slice(from).includes('Running at'), 'the second one takes over');
+    await sleep(50);
+    assert.equal((await w.owner.call('state')).me.name, 'Owner');
+    w.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='ai-app' AND datname=current_database()");
+    await until(() => w.server.exitCode === 1, 'it stops');
+  });
+
+  test('prints a new link for an owner who cannot get in', async t => {
+    const w = await world(t), from = w.log.length;
+    w.server.kill('SIGUSR2');
+    const link = await until(() => w.log.slice(from).match(/#join=(\S+)/)?.[1], 'a link');
+    assert.ok((await (await w.signIn(link)).call('state')).owner);
+  });
+
+  test('signs people in with their company account', async t => {
+    const idp = await company(t), w = await world(t, undefined, idp.env), bob = { sub: 'b2', name: 'Bob', email: 'bob@example.com' };
+    assert.ok(!w.log.includes('#join='), 'no link in the log');
+    const { headers } = await new Promise((done, fail) => request(`${w.url}/sso`, { headers: { host: 'app.example' } }, done).on('error', fail).end()); // as behind an HTTPS proxy
+    assert.match(headers['set-cookie'][0], /^__Host-o=\S+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
+    assert.equal(new URL(headers.location).searchParams.get('redirect_uri'), 'https://app.example/sso/back');
+    const anna = w.as((await idp.enter(w)).session), state = await anna.call('state');
+    assert.deepEqual([state.me.name, state.me.roles], ['Anna', ['owner']]);
+    const b = w.as((await idp.enter(w, bob)).session), again = w.as((await idp.enter(w, { ...bob, name: 'Robert' })).session), { me } = await b.call('state');
+    assert.deepEqual(me.roles, []);
+    assert.equal((await again.call('state')).me.id, me.id, 'the same account is the same person');
+    const same = w.as((await idp.enter(w, { sub: 'c3', name: 'Bob', email: 'boss@example.com', email_verified: false })).session);
+    assert.deepEqual((await same.call('state')).me.roles, [], 'an address nobody has checked makes no owner');
+    await assert.rejects(anna.call('invite', { name: 'X' }), /company account/);
+    await assert.rejects(anna.call('link', { user: me.id }), /company account/);
+    const [{ expires }] = await w.sql(`SELECT max(expires)::float expires FROM app_session`);
+    assert.ok(expires < Date.now() + 12.01 * 3600e3, 'it ends the same day');
+
+    await anna.call('dismiss', { user: me.id });
+    await assert.rejects(b.call('state'), { status: 401 });
+    const out = await idp.enter(w, bob);
+    assert.deepEqual([out.status, out.session], [403, undefined]);
+    assert.match(out.text, /removed you/);
+    await anna.call('readmit', { user: me.id });
+    assert.ok((await idp.enter(w, bob)).session);
+  });
+
+  test('takes nobody\'s word for who signs in', async t => {
+    const idp = await company(t), w = await world(t, undefined, idp.env), good = idp.key;
+    const no = async (what, options) => { const r = await idp.enter(w, null, options); assert.deepEqual([r.status, r.session], [403, undefined], what); return r; };
+    await no('without the cookie of this browser', { keep: 'x=1' });
+    await no('with the cookie of another browser', { keep: (await idp.enter(w)).cookie });
+    idp.key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey; await no('signed by someone else'); idp.key = good;
+    for (const [what, change] of Object.entries({ 'for another app': { aud: 'other' }, 'from another company': { iss: 'https://evil.example' }, 'too old': { exp: 1 }, 'for another attempt': { nonce: 'x' } })) { idp.bend = x => ({ ...x, ...change }); await no(what); }
+    idp.bend = x => x;
+    const used = await idp.enter(w);
+    assert.equal((await fetch(used.answer, { redirect: 'manual', headers: { cookie: used.cookie } })).status, 403, 'an answer works once');
+    assert.equal((await w.sql('SELECT count(*)::int n FROM app_user'))[0].n, 1);
+  });
+
+  const CRM = `export default { about: 'Customers from the CRM', fields: { name: { type: 'text', required: true }, limit: { type: 'number' } },
+    async read() { const r = await fetch(process.env.CRM); return r.json(); } }`;
+  const customer = (fields, more) => ({ fields, read: [{ who: 'everyone' }], ...more }), NAME = { type: 'text', required: true }, LIMIT = { type: 'number' };
+  const withCustomers = (fields, more) => answer({ note: `Customers with ${Object.keys(fields)}.`, js: '1', model: { ...EMPTY.model, kinds: { customer: customer(fields, more) } } });
+
+  test('lets an owner decide about data from other systems', async t => {
+    let rows = [{ id: 1, name: 'Kallio Oy', limit: 5000 }, { id: 2, name: 'Meri Ab', limit: null }];
+    const crm = createServer((req, res) => res.writeHead(200).end(JSON.stringify(rows))), dir = folder(t, { 'sources/customer.js': CRM });
+    const env = { CRM: `http://127.0.0.1:${await listen(crm)}` };
+    t.after(() => { crm.close(); crm.closeAllConnections(); });
+    const w = await world(t, ({ text, request }) => (!text.includes('<sources>') ? '<note>An owner has to connect the CRM first.</note><datasource>The CRM: the name of every customer.</datasource>'
+      : withCustomers(request.includes('limit') ? { name: NAME, limit: LIMIT } : { name: NAME })), env);
+    const anna = await w.person('Anna');
+    await anna.ask('Show our customers from the CRM');
+    const told = (await anna.call('state')).result;
+    assert.equal(told.state, 'source');
+    assert.equal((await anna.call('state')).personal, false, 'nothing was built');
+    const [wanted] = (await w.owner.call('state')).owner.wanted;
+    assert.deepEqual([wanted.name, wanted.request, wanted.need], ['Anna', 'Show our customers from the CRM', 'The CRM: the name of every customer.']);
+    await assert.rejects(anna.call('connected', { version: wanted.version }), /Only an owner/);
+
+    await w.owner.call('connected', { version: wanted.version }); // too early: this container does not have it
+    await anna.settled();
+    assert.equal((await w.owner.call('state')).owner.wanted.length, 1, 'so it is back in the queue');
+
+    await w.stop(); w.env.APP_DIR = dir; await w.start(); // the next container
+    await until(async () => (await w.owner.call('state')).owner.sources[0].rows === 2, 'the source is read');
+    await w.owner.call('connected', { version: wanted.version });
+    assert.equal((await anna.settled()).personal, true);
+    assert.deepEqual((await anna.call('state')).held, ['customer']);
+    assert.deepEqual(await anna.rows('customer'), [], 'wishing for data shows it to nobody');
+    const copy = await anna.call('copy', { version: wanted.version, real: true });
+    assert.deepEqual(await anna.rows('customer', { id: copy.id }), [], 'not on a copy either');
+    await w.share(anna);
+    assert.deepEqual((await anna.rows('customer')).map(r => r.name), ['Kallio Oy', 'Meri Ab']);
+    await assert.rejects(w.owner.save('customer', { name: 'Mine' }), /not allowed/);
+
+    await anna.ask('And their credit limit');
+    assert.deepEqual(await anna.rows('customer'), [], 'a new field waits for an owner too');
+    await w.share(anna);
+    assert.equal((await anna.rows('customer'))[0].limit, 5000);
+    assert.ok(!w.asked.some(a => a.includes('Kallio')), 'the AI gets the fields, not the data');
+
+    rows = [{ id: 1, name: 'Kallio Oyj' }, { id: 1, name: 'Twice' }];
+    await w.stop(); await w.start();
+    const broken = await until(async () => (await w.owner.call('state')).owner.sources[0].error, 'the error is shown');
+    assert.match(broken, /same id/);
+    assert.equal((await anna.rows('customer')).length, 2, 'the last good records stay');
+    rows = [{ id: 1, name: 'Kallio Oyj' }];
+    await w.stop(); await w.start();
+    await until(async () => (await anna.rows('customer')).length === 1, 'what is gone there is gone here');
+  });
+
+  test('lets an owner say no to data from other systems', async t => {
+    const w = await world(t, () => '<note>An owner has to connect it.</note><datasource>Salaries</datasource>'), anna = await w.person('Anna');
+    await anna.ask('Show salaries');
+    await anna.call('ok', { id: (await anna.call('state')).result.id });
+    await w.owner.call('refuse', { version: (await w.owner.call('state')).owner.wanted[0].version });
+    const { result } = await anna.call('state');
+    assert.deepEqual([result.state, result.note], ['failed', 'An owner decided not to connect this data.']);
+    assert.equal((await w.owner.call('state')).owner.wanted.length, 0);
+  });
+
+  test('does not let the AI bend what comes from another system', () => {
+    const sources = { customer: { fields: { name: NAME, limit: LIMIT } } }, bad = (fields, more) => review(apply(EMPTY, withCustomers(fields, more)).app, EMPTY, [], [], sources);
+    assert.deepEqual(bad({ name: NAME }), []);
+    assert.match(bad({ name: { type: 'text' } })[0], /exactly/);
+    assert.match(bad({ name: NAME, email: { type: 'text' } })[0], /exactly/);
+    assert.match(bad({ name: NAME }, { create: [{ who: 'everyone' }] })[0], /cannot have create/);
+  });
+
+  test('does not start with a source whose name people have used for their own records', async t => {
+    const w = await world(t, () => withCustomers({ name: NAME }, { create: [{ who: 'everyone' }] }));
+    await w.owner.ask('We type in customers');
+    await w.stop(); w.env.APP_DIR = folder(t, { 'sources/customer.js': CRM });
+    await assert.rejects(w.start(), /used this name for something else/);
+  });
+
+  test('writes what everyone has to Git, and can be built from there', async t => {
+    const dir = folder(t, { 'seed/Dockerfile': 'FROM x' }), remote = join(dir, 'app.git'), g = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    g('init', '-q', '-b', 'main', join(dir, 'seed')); g('-C', join(dir, 'seed'), 'add', '.'); g('-C', join(dir, 'seed'), '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-qm', 'x');
+    const w = await world(t, ({ request }) => (request === 'expenses' ? EXAMPLE : answer({ note: 'Kinder.', page: EXPENSES.page + '<p>Thank you</p>' })), { GIT_REMOTE: remote });
+    await w.owner.ask('expenses'); await w.share();
+    await until(async () => (await w.owner.call('state')).owner.git.error, 'owners see that Git is away');
+    assert.equal((await w.owner.call('state')).personal, false, 'sharing did not wait for it');
+    g('clone', '-q', '--bare', join(dir, 'seed'), remote);
+    await w.owner.ask('say Thank you to Matti'); await w.share();
+    await until(async () => (await w.owner.call('state')).owner.git.version === 3, 'it is in Git');
+    const out = join(dir, 'out'); g('clone', '-q', remote, out);
+    assert.equal(readFileSync(join(out, 'Dockerfile'), 'utf8'), 'FROM x');
+    assert.deepEqual(readApp(join(out, 'app')), { ...EXPENSES, page: EXPENSES.page + '<p>Thank you</p>', checks: { ...EXPENSES.checks, 'Kinder.': [['see', 'x']] } });
+    const history = g('-C', out, 'log', '-p');
+    assert.match(history, /Kinder\.\n\s+App version 3/);
+    assert.ok(!history.includes('Matti'), 'what people wrote stays in the database');
+
+    await w.owner.call('share', { version: 2 });
+    await until(async () => (await w.owner.call('state')).owner.git.version === 2, 'going back is written too');
+    const fresh = await world(t, undefined, { APP_DIR: out, GIT_REMOTE: remote }); // a new database, and a container from before that
+    assert.equal((await fresh.owner.call('state')).name, 'Expenses');
+    await sleep(700);
+    await w.stop(); w.env.APP_DIR = out; await w.start(); // an older container must not bring its version back
+    assert.equal((await w.owner.call('state')).version, 2);
+    assert.equal(g('-C', remote, 'rev-list', '--count', 'main').trim(), '3', 'the new database wrote nothing');
+  });
+});
+
 // ---- The pages, in a real browser
 
 describe('the browser', { concurrency: 3 }, () => {
@@ -460,6 +695,20 @@ describe('the browser', { concurrency: 3 }, () => {
     await anna.said('Blue or red?');
     const problem = "TypeError: Cannot read properties of null \\(reading 'trim'\\) in line \\d+ of the script \\(.*x\\.note\\.trim\\(\\).*\\)\\. On the screen: Expenses";
     for (const where of ['With made-up records, as member: opening the app', 'With made-up records, as manager: opening the app', 'Check "Notes are optional", as member: click Send']) assert.match(w.asked[2], new RegExp(`- ${where}: ${problem}`));
+  });
+
+  test('takes someone from their company account to the queue of an owner', async t => {
+    const idp = await company(t), w = await world(t, () => '<note>An owner has to connect the CRM first.</note><datasource>The CRM: all customers</datasource>', idp.env);
+    const enter = async who => { idp.who = who; const page = await (await browser.newContext()).newPage(); page.setDefaultTimeout(8000); page.button = name => page.getByRole('button', { name }); page.said = text => page.locator('#said', { hasText: text }).waitFor();
+      await page.goto(w.url); await page.getByRole('link', { name: 'Sign in' }).click(); await page.getByLabel('What should be different?').waitFor(); return page; };
+    const bob = await enter({ sub: 'b2', name: 'Bob', email: 'bob@example.com' }), anna = await enter({ sub: 'a1', name: 'Anna', email: 'anna@example.com' });
+    await bob.getByLabel('What should be different?').fill('Show our customers from the CRM'); await bob.button('Send').click();
+    await bob.said('is with the owners now. An owner has to connect the CRM first.');
+    await anna.button('Manage (1 waiting)').click();
+    await anna.getByText('The AI says it needs: The CRM: all customers').waitFor();
+    assert.equal(await anna.button('New sign-in link').count() + await anna.button('Invite').count(), 0);
+    await anna.button('Do not connect').click();
+    await bob.said('An owner decided not to connect this data.');
   });
 
   test('tries an earlier version with what was saved since, before everyone goes back to it', async t => {

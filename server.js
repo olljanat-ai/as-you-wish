@@ -2,24 +2,34 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { EMPTY, apply, names, review, taken, think } from './ai.js';
-import { Refused, facts, own, samples } from './rules.js';
+import { mirror } from './db.js';
+import { readApp, repository } from './git.js';
+import { Refused, facts, own, same, samples } from './rules.js';
+import { connect, mismatch, read } from './sources.js';
+import { begin, finish, sso } from './sso.js';
 import { access, open } from './store.js';
 
-const db = open(process.env.DB ?? 'app.db');
+const FILES_OF_APP = process.env.APP_DIR ?? import.meta.dirname; // where app/ and sources/ are: what the repository of this app adds to the framework
+const sources = await connect(join(FILES_OF_APP, 'sources'));
+const db = open();
 db.exec(`
-  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS user(id TEXT PRIMARY KEY, name TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER, gone INTEGER NOT NULL DEFAULT 0, sub TEXT);
   CREATE TABLE IF NOT EXISTS session(hash TEXT PRIMARY KEY, user TEXT NOT NULL, link INTEGER NOT NULL, expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS version(id INTEGER PRIMARY KEY, parent INTEGER, source INTEGER, user TEXT, request TEXT NOT NULL, state TEXT NOT NULL, app TEXT,
-    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0);
+    note TEXT, problems TEXT NOT NULL DEFAULT '[]', reports TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, started INTEGER, seen INTEGER NOT NULL DEFAULT 0, need TEXT);
   CREATE TABLE IF NOT EXISTS live(version INTEGER NOT NULL, user TEXT, at TEXT NOT NULL);`);
+const { flush, close } = await mirror(db, process.env.DATABASE_URL);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
 const run = (sql, ...args) => db.prepare(sql).run(...args);
 
-// ---- People. There are no passwords: a link works once and turns into a session cookie.
+// ---- People. There are no passwords: they sign in with their company account, or with a link that works once. Both turn into a session cookie.
 
 const MINUTE = 60e3, DAY = 1440 * MINUTE, SESSION = 30 * DAY;
+// session.link: 0 is a session, 1 a link, 2 a session from the company account. That one ends after 12 hours however much it is used, so whoever leaves the company is out.
+const COMPANY = DAY / 2;
 const hash = token => createHash('sha256').update(String(token)).digest('hex');
 const token = (user, link, lasts) => {
   const t = randomBytes(32).toString('base64url');
@@ -31,7 +41,7 @@ const person = u => u && { ...u, roles: JSON.parse(u.roles), gone: !!u.gone };
 const user = id => person(one('SELECT * FROM user WHERE id=?', id));
 const people = () => all('SELECT * FROM user').map(person);
 const named = list => list.map(({ id, name, gone }) => ({ id, name, gone }));
-const addUser = (name, roles) => { const id = randomUUID(); run('INSERT INTO user(id, name, roles) VALUES(?,?,?)', id, name, JSON.stringify(roles)); return id; };
+const addUser = (name, roles, sub = null) => { const id = randomUUID(); run('INSERT INTO user(id, name, roles, sub) VALUES(?,?,?,?)', id, name, JSON.stringify(roles), sub); return id; };
 const isOwner = me => me.roles.includes('owner');
 
 // ---- Versions. A version is a row that builds on a parent. Releasing, undoing and going back only move pointers:
@@ -92,22 +102,24 @@ async function build(id) {
   const obsolete = () => { const now = version(id); return now.state !== 'building' || now.started !== v.started; };
   try {
     const answer = await think({ app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
-      taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems) });
+      taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources });
     if (obsolete()) return;
     const result = apply(draft, answer);
+    // Nothing is connected because someone wished for it. The wish waits until an owner has decided.
+    if (result.need && !v.source) { run('UPDATE version SET need=? WHERE id=?', result.need, id); return settle('source', result.note ?? 'This needs data from another system.'); }
     run('UPDATE version SET app=?, note=?, tries=tries+1 WHERE id=?', JSON.stringify(result.app), result.note ?? v.note ?? 'Done.', id);
     if (!result.changed && !v.tries) {
       if (v.source) run('UPDATE user SET version=NULL WHERE id=? AND version=?', v.user, v.source); // everybody's version already does what this person wanted
       return settle('answered', result.note ?? 'The AI had no answer to this.');
     }
     // Looked up again after the wait: two people must never end up with the same new name, or one could read what the other keeps under it.
-    const { mine, theirs } = models(v.parent, v.user), bad = [...result.bad, ...review(result.app, base, mine, theirs)];
+    const { mine, theirs } = models(v.parent, v.user), bad = [...result.bad, ...review(result.app, base, mine, theirs, sources)];
     if (bad.length) retry(id, bad); else run(`UPDATE version SET state='checking', problems='[]' WHERE id=?`, id);
   } catch (e) {
     if (obsolete()) return;
     if (!(e instanceof Refused)) console.error(e);
     settle('failed', e instanceof Refused ? e.message : 'The AI could not be reached. The owner can find the reason in the server log.');
-  }
+  } finally { flush(); }
 }
 function retry(id, problems) {
   if (version(id).tries >= 4) return run(`UPDATE version SET state='failed', note=? WHERE id=?`, `This did not pass its checks: ${problems[0]}`, id);
@@ -126,7 +138,15 @@ function judges(model) {
     for (const [n] of names(shared)) if (left.delete(n)) { const kind = n.split('.')[0]; kinds[kind] = shared.kinds[kind]; }
     if (Object.keys(kinds).length) models.push({ kinds });
   }
+  // Nobody entered these records here, so what is in them may be news to everyone. Until an owner has shared a version with it, only owners see it.
+  for (const kind of held(model)) models.push({ kinds: { [kind]: { ...model.kinds[kind], read: [{ who: 'role:owner' }] } } });
   return models;
+}
+// Kinds filled by another system, now or earlier, and those of them with something in them that no shared version has had.
+const sourced = kind => !!own(sources, kind) || !!one(`SELECT 1 FROM record WHERE kind=? AND by=''`, kind);
+function held(model) {
+  const shared = new Set(all(`SELECT DISTINCT v.app->'$.model' model FROM live JOIN version v ON v.id=live.version`).flatMap(l => names(JSON.parse(l.model)).map(n => n[0])));
+  return [...new Set(names(model).filter(([n]) => !shared.has(n)).map(([n]) => n.split('.')[0]))].filter(sourced);
 }
 const law = new Map(); // what judges() says about every version in use; emptied when everybody's version changes
 const lawOf = id => { if (!law.has(id)) { const { model } = app(id); law.set(id, id === live() ? [model] : judges(model)); } return law.get(id); };
@@ -164,15 +184,19 @@ const api = {
   state(me) {
     advance(me);
     const now = live(), mine = me.version ?? now, first = which => one(`SELECT * FROM version WHERE user=? AND ${which} ORDER BY id LIMIT 1`, me.id);
-    const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined') AND NOT seen`);
+    const job = first(`state IN ('building', 'checking')`), result = first(`state IN ('done', 'answered', 'failed', 'declined', 'source') AND NOT seen`);
     return {
-      me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick,
+      me: { id: me.id, name: me.name, roles: me.roles }, people: named(people()), name: lawOf(mine)[0].name, version: mine, personal: !!me.version, tick, sso, held: me.version && !isOwner(me) ? held(app(mine).model) : [],
       queued: one(`SELECT COUNT(*) n FROM version WHERE user=? AND state='queued'`, me.id).n,
       job: job && { id: job.id, state: job.state, draft: draftOf(job), request: job.request, again: job.tries > 0, update: !!job.source, seconds: Math.round((Date.now() - job.started) / 1000) },
       result: result && { id: result.id, state: result.state, request: result.request, note: result.note, update: !!result.source },
       owner: isOwner(me) && {
         roles: roles(me),
         people: people().filter(p => !p.gone).map(({ id, name, roles }) => ({ id, name, roles })),
+        removed: people().filter(p => p.gone).map(({ id, name }) => ({ id, name })),
+        git: git.status,
+        sources: Object.values(sources).map(({ name, about, at, error, rows }) => ({ name, about, at, error, rows })),
+        wanted: all(`SELECT v.id version, v.request, v.need, u.name FROM version v JOIN user u ON u.id=v.user WHERE v.state='source' AND NOT u.gone ORDER BY v.id`),
         // Everything a person got to tell the AI is shown word for word, check reports included: it is the only way in for a hidden instruction.
         waiting: people().filter(p => pending(p).length).map(p => ({ user: p.id, name: p.name, version: p.version, ready: fits(p.version), note: version(p.version).note,
           requests: pending(p).map(v => v.request), reports: pending(p).flatMap(v => JSON.parse(v.reports)), ...difference(p.version, now) })),
@@ -227,7 +251,7 @@ const api = {
       : filled ? samples(model, all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`).map(x => JSON.parse(x.model)), fakes) : [];
     // Someone can have the app open on several devices, and each of them tries the version on copies of its own.
     for (const [old] of [...copies].filter(([, c]) => c.for === me.id && c.real === real).slice(0, real ? -3 : -20)) drop(old);
-    copies.set(key, { for: me.id, real, db: open(':memory:', records), people: real ? people() : fakes, models: real ? judges(model) : [model] });
+    copies.set(key, { for: me.id, real, db: open(records), people: real ? people() : fakes, models: real ? judges(model) : [model] });
     setTimeout(drop, 30 * MINUTE, key).unref();
     return { id: key, checks, people: real ? undefined : fakes };
   },
@@ -238,7 +262,7 @@ const api = {
 function difference(id, base) {
   const a = app(id), b = app(base), known = new Set(names(b.model).map(n => n[0]));
   const lines = x => [...facts(x.model), ...Object.entries(x.checks).map(([n, steps]) => `Checked: ${n} — ${steps.map(s => s.join(' ')).join(' · ')}`)], after = lines(a), before = lines(b);
-  const early = names(a.model).map(([n]) => [n, ...n.split('.')]).filter(([n, kind, field]) => !known.has(n) && (!field || known.has(kind)))
+  const early = names(a.model).map(([n]) => [n, ...n.split('.')]).filter(([n, kind, field]) => !known.has(n) && (!field || known.has(kind)) && !sourced(kind))
     .map(([n, kind, field]) => [n, one(`SELECT COUNT(*) n FROM record WHERE kind=?${field ? ` AND data->>'$.${field}' IS NOT NULL` : ''}`, kind).n]).filter(x => x[1]).map(x => x.join(': '));
   return { added: after.filter(l => !before.includes(l)), removed: before.filter(l => !after.includes(l)), early };
 }
@@ -251,15 +275,24 @@ const owners = {
     run('INSERT INTO live VALUES(?,?,?)', Number(id), me.id, new Date().toISOString());
     law.clear();
     people().forEach(rejoin);
+    git.sync();
   },
+  // The wish goes back to the AI, which now finds the source if the container has it. If not, the wish comes back to the queue.
+  connected(me, { version: id }) {
+    const v = version(id);
+    if (v?.state !== 'source') throw new Refused('This wish is not waiting any more.');
+    restart(v.user, `'source'`, v.id);
+    advance(user(v.user));
+  },
+  refuse: (me, { version: id }) => { run(`UPDATE version SET state='failed', seen=0, note='An owner decided not to connect this data.' WHERE id=? AND state='source'`, Number(id)); },
   decline(me, { user: id }) {
     const u = someone(id);
     for (const v of pending(u)) run(`UPDATE version SET state='declined', seen=0 WHERE id=? AND id NOT IN (SELECT version FROM live)`, v.id);
     run('UPDATE user SET version=NULL WHERE id=?', u.id);
     restart(u.id, `'building', 'checking'`);
   },
-  invite(me, { name }) { const id = addUser(text(name, 60), []); return { user: id, link: token(id, 1, 7 * DAY) }; },
-  link: (me, { user: id }) => ({ link: token(someone(id).id, 1, 7 * DAY) }),
+  invite(me, { name }) { byLink(); const id = addUser(text(name, 60), []); return { user: id, link: token(id, 1, 7 * DAY) }; },
+  link(me, { user: id }) { byLink(); return { link: token(someone(id).id, 1, 7 * DAY) }; },
   rename: (me, { user: id, name }) => { run('UPDATE user SET name=? WHERE id=?', text(name, 60), someone(id).id); },
   roles(me, { user: id, roles: wanted }) {
     const u = someone(id), known = roles(me);
@@ -275,7 +308,22 @@ const owners = {
     run('DELETE FROM session WHERE user=?', u.id);
     restart(u.id, `'building', 'checking'`);
   },
+  readmit: (me, { user: id }) => { run('UPDATE user SET gone=0 WHERE id=?', String(id)); },
 };
+// With company accounts there is no second way in that the company does not control.
+const byLink = () => { if (sso) throw new Refused('People sign in with their company account here.'); };
+
+// What everyone has, for Git. Not before someone has shared it: a new database has only what its container came with, and that may be older than what Git has.
+const git = repository(() => { const l = one('SELECT version, user FROM live ORDER BY rowid DESC LIMIT 1'); if (l.user) { const v = version(l.version); return { id: v.id, app: JSON.parse(v.app), note: v.note }; } });
+
+async function refresh(s) {
+  try { if (await read(s, db)) tick++; Object.assign(s, { at: new Date().toISOString(), error: null }); } catch (e) {
+    s.error = String(e.message).slice(0, 300);
+    console.error(`sources/${s.name}.js: ${s.error}`);
+  }
+  flush();
+  setTimeout(refresh, s.minutes * MINUTE, s).unref();
+}
 
 // ---- The web
 
@@ -297,9 +345,9 @@ function page(v) {
 const local = req => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '');
 const cookie = req => (local(req) ? 's' : '__Host-s');
 function signedIn(req) {
-  const t = (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(cookie(req) + '='))?.split('=')[1];
-  const s = t && one('SELECT * FROM session WHERE hash=? AND link=0 AND expires>?', hash(t), Date.now());
-  if (s && s.expires < Date.now() + SESSION - DAY) run('UPDATE session SET expires=? WHERE hash=?', Date.now() + SESSION, s.hash);
+  const t = crumb(req, cookie(req));
+  const s = t && one('SELECT * FROM session WHERE hash=? AND link<>1 AND expires>?', hash(t), Date.now());
+  if (s && !s.link && s.expires < Date.now() + SESSION - DAY) run('UPDATE session SET expires=? WHERE hash=?', Date.now() + SESSION, s.hash);
   return s && user(s.user);
 }
 async function body(req) {
@@ -308,13 +356,36 @@ async function body(req) {
   try { return Object(JSON.parse(s || '{}')); } catch { throw new Refused('This is not valid JSON.'); }
 }
 
+const crumb = (req, name) => (req.headers.cookie ?? '').split(/;\s*/).find(c => c.startsWith(name + '='))?.slice(name.length + 1);
+const setCookie = (req, name, value, seconds, site = 'Strict') => `${name}=${value}; Path=/; HttpOnly; SameSite=${site}; Max-Age=${seconds}${local(req) ? '' : '; Secure'}`;
+
+// The two steps of signing in with a company account: off to the provider, and back with its answer.
+async function company(req, res, path) {
+  const origin = `${local(req) ? 'http' : 'https'}://${req.headers.host}`, name = local(req) ? 'o' : '__Host-o', go = (to, ...cookies) => res.writeHead(302, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': cookies }).end();
+  try {
+    if (path === '/sso') { const { url, keep } = await begin(origin); return go(url, setCookie(req, name, keep, 600, 'Lax')); } // a stricter cookie would not come back with the answer
+    const who = await finish(origin, req.url.slice(path.length), crumb(req, name)), known = person(one('SELECT * FROM user WHERE sub=?', who.sub));
+    if (known?.gone) throw new Refused('An owner has removed you from this app.');
+    const id = known?.id ?? addUser(who.name, [], who.sub);
+    if (who.owner && !known?.roles.includes('owner')) run('UPDATE user SET roles=? WHERE id=?', JSON.stringify([...(known?.roles ?? []), 'owner']), id);
+    const t = token(id, 2, COMPANY);
+    await flush();
+    go('/', setCookie(req, cookie(req), t, COMPANY / 1000), setCookie(req, name, '', 0, 'Lax'));
+  } catch (e) {
+    if (!(e instanceof Refused)) console.error(`Sign-in failed: ${e.message}${e.cause ? ` (${e.cause.message ?? JSON.stringify(e.cause)})` : ''}`);
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(`${e instanceof Refused ? e.message : 'Signing in did not work.'}\n\nOpen ${origin} to try again.`);
+  }
+}
+
 const server = createServer(async (req, res) => {
   const send = (status, type, content, headers = {}) => res.writeHead(status, { 'content-type': type + '; charset=utf-8', 'cache-control': 'no-store',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off', 'cross-origin-opener-policy': 'same-origin', ...headers }).end(content);
-  const reply = (status, value, headers) => send(status, 'application/json', JSON.stringify(value ?? {}), headers);
+  // Nobody hears of anything that could still be lost, not even of what someone else has just done.
+  const reply = async (status, value, headers) => { const text = JSON.stringify(value ?? {}); await flush(); send(status, 'application/json', text, headers); };
   try {
     const path = req.url.split('?')[0];
     if (req.method === 'GET' && own(FILES, path)) return send(200, ...FILES[path], { 'content-security-policy': SHELL });
+    if (sso && req.method === 'GET' && ['/sso', '/sso/back'].includes(path)) return await company(req, res, path);
     const me = signedIn(req);
     if (req.method === 'GET') {
       if (!me || !/^\/app\/\d+$/.test(path)) return reply(404, { error: 'Not found' });
@@ -329,9 +400,9 @@ const server = createServer(async (req, res) => {
       if (!link) throw new Refused('This link has been used already or is too old. Ask the owner for a new one.');
       if (sent.look) return reply(200, { name: user(link.user).name });
       run('DELETE FROM session WHERE hash=?', link.hash);
-      return reply(200, {}, { 'set-cookie': `${cookie(req)}=${token(link.user, 0, SESSION)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION / 1000}${local(req) ? '' : '; Secure'}` });
+      return reply(200, {}, { 'set-cookie': setCookie(req, cookie(req), token(link.user, 0, SESSION), SESSION / 1000) });
     }
-    if (!me) return reply(401, { error: 'Sign in first.' });
+    if (!me) return reply(401, { error: 'Sign in first.', sso });
     const name = path.slice(1), privileged = own(owners, name), act = privileged ?? own(api, name);
     if (!act) return reply(404, { error: 'Not found' });
     if (privileged && !isOwner(me)) throw new Refused('Only an owner can do this.');
@@ -346,19 +417,36 @@ const server = createServer(async (req, res) => {
 
 // ---- Start
 
-const first = !one('SELECT 1 FROM user');
-if (first) {
-  addUser('Owner', ['owner']);
-  run('INSERT INTO live VALUES(?,?,?)', addVersion({ request: '', state: 'done', app: JSON.stringify(EMPTY) }), null, new Date().toISOString());
-}
 const port = Number(process.env.PORT ?? 3000);
-const invite = port => console.log(`Sign in as the owner (works once, within an hour): http://localhost:${port}/#join=${token(people().find(isOwner).id, 1, 60 * MINUTE)}`);
-// `node server.js link` prints a new link for an owner who lost theirs. Whoever can run it can read the database anyway.
-if (process.argv[2] === 'link') invite(port);
-else {
-  for (const v of all(`SELECT id FROM version WHERE state='building'`)) build(v.id);
-  server.listen(port, process.env.HOST ?? '127.0.0.1', () => {
-    console.log(`Running at http://localhost:${server.address().port}`);
-    if (first) invite(server.address().port);
-  });
+const invite = () => console.log(`Sign in as the owner (works once, within an hour): http://localhost:${server.address().port}/#join=${token(people().find(p => isOwner(p) && !p.gone)?.id ?? addUser('Owner', ['owner']), 1, 60 * MINUTE)}`);
+
+// A new database starts with the app this container was built with. After that the database decides: the container may be older than what everyone has.
+const built = readApp(join(FILES_OF_APP, 'app')), first = !one('SELECT 1 FROM live');
+if (first) {
+  const bad = built ? review(built, EMPTY, [], [], sources) : [];
+  if (bad.length) throw new Error(`app/ cannot be used: ${bad[0]}`);
+  run('INSERT INTO live VALUES(?,?,?)', addVersion({ request: '', state: 'done', app: JSON.stringify(built ?? EMPTY) }), null, new Date().toISOString());
+} else if (built && !all('SELECT DISTINCT v.app FROM live JOIN version v ON v.id=live.version').some(l => same(built, JSON.parse(l.app)))) {
+  console.log('app/ in this container is not a version people have had here, so it is ignored. Changes are made as wishes in the app.');
 }
+// Records people entered must never mix with those of another system, and a name keeps its meaning.
+for (const { model } of all(`SELECT DISTINCT app->'$.model' model FROM version WHERE state IN ('done', 'declined')`)) {
+  const bad = mismatch(JSON.parse(model), sources);
+  if (bad.length) throw new Error(`sources/: the app has used this name for something else. Give the source another one. (${bad[0]})`);
+}
+Object.values(sources).forEach(refresh);
+for (const v of all(`SELECT id FROM version WHERE state='building'`)) build(v.id);
+git.sync();
+
+server.listen(port, process.env.HOST ?? '127.0.0.1', async () => {
+  console.log(`Running at http://localhost:${server.address().port}`);
+  if (first && !sso) invite();
+  await flush();
+});
+// A new link for an owner who cannot get in. Whoever can send a signal to this process can reach the data anyway.
+process.on('SIGUSR2', () => { invite(); flush(); });
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => {
+  setTimeout(() => process.exit(1), 8000).unref();
+  server.close(async () => { await close(); process.exit(0); });
+  server.closeIdleConnections();
+});

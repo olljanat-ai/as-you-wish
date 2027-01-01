@@ -4,6 +4,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { readFileSync } from 'node:fs';
 import { Refused, own, problems, same } from './rules.js';
+import { mismatch } from './sources.js';
 
 export const PROMPT = readFileSync(new URL('prompt.md', import.meta.url), 'utf8');
 export const EMPTY = {
@@ -16,7 +17,7 @@ const block = (tag, body) => `<${tag}>\n${body}\n</${tag}>`;
 const show = app => [block('model', JSON.stringify(app.model)), block('page', app.page), block('js', app.js), block('checks', JSON.stringify(app.checks, null, 1))].join('\n');
 
 let claude, model;
-export async function think({ app, previous, wishes, taken, request, problems }) {
+export async function think({ app, previous, wishes, taken, request, problems, sources = {} }) {
   claude ??= new Anthropic({ maxRetries: 4 });
   // The newest Opus the key can use, so the same wishes get better code over time. Set ANTHROPIC_MODEL to pin one.
   model ??= process.env.ANTHROPIC_MODEL ?? (await claude.models.list()).data.find(m => m.id.startsWith('claude-opus-')).id;
@@ -26,6 +27,7 @@ export async function think({ app, previous, wishes, taken, request, problems })
     messages: [{ role: 'user', content: [
       block('app', show(app)), previous && block('previous', show(previous)),
       wishes.length && block('wishes', wishes.map((w, i) => `${i + 1}. ${w}`).join('\n')), taken.length && block('taken', taken.join(', ')),
+      Object.keys(sources).length && block('sources', Object.values(sources).map(s => `${s.name}: ${s.about}\n${JSON.stringify(s.fields)}`).join('\n')),
       block('request', request), problems.length && block('problems', problems.map(p => `- ${p}`).join('\n')),
     ].filter(Boolean).join('\n\n') }],
   }).finalMessage();
@@ -42,7 +44,7 @@ const inside = (s, tag) => {
 
 export function apply(app, answer) {
   const next = structuredClone(app), bad = [], [, ...edits] = answer.split('<edit part="');
-  const part = Object.fromEntries(['note', 'model', 'page', 'js', 'checks'].map(tag => [tag, inside(answer, tag)]));
+  const part = Object.fromEntries(['note', 'model', 'page', 'js', 'checks', 'datasource'].map(tag => [tag, inside(answer, tag)]));
   for (const tag in part) if (part[tag] === undefined && answer.includes(`<${tag}>`)) bad.push(`<${tag}> has no end`);
   const json = tag => { try { return JSON.parse(part[tag]); } catch (e) { bad.push(`<${tag}> is not valid JSON: ${e.message}`); } };
   next.page = part.page ?? next.page;
@@ -56,7 +58,8 @@ export function apply(app, answer) {
     if (found === 1) next[where] = next[where].replace(old, () => now);
     else bad.push(`an <edit> of ${where} was not made, because its <old> text occurs ${found} times instead of once: ${old.slice(0, 200)}`);
   }
-  return { app: next, note: part.note?.trim(), bad, changed: bad.length > 0 || !same(next, app) };
+  const changed = bad.length > 0 || !same(next, app);
+  return { app: next, note: part.note?.trim(), bad, changed, need: !changed && part.datasource?.trim() };
 }
 
 const WORDS = { as: 2, click: 2, type: 3, see: 2, gone: 2 };
@@ -65,8 +68,9 @@ export const names = m => Object.entries(m.kinds).flatMap(([k, d]) => [[k, 'kind
 // `base` is the app this change builds on, `mine` every model its author has had, `theirs` the ones of other people not in `base`.
 export const taken = (base, theirs) => { const ours = new Set(names(base.model).map(n => n[0])); return [...new Set(theirs.flatMap(m => names(m).map(n => n[0])))].filter(n => !ours.has(n)); };
 
-export function review(app, base, mine, theirs) {
+export function review(app, base, mine, theirs, sources = {}) {
   const bad = problems(app.model);
+  if (!bad.length) bad.push(...mismatch(app.model, sources));
   if (bad.length) return bad;
   // A name keeps one meaning in every version, past and future. That is why data never needs migrating, and any version can come back.
   const used = new Map([...mine, ...theirs].flatMap(names)), reserved = taken(base, theirs);
