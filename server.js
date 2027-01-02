@@ -39,7 +39,7 @@ const run = (sql, ...args) => db.prepare(sql).run(...args);
 // ---- People. There are no passwords: they sign in with their company account, or with a link that works once. Both turn into a session cookie.
 
 const MINUTE = 60e3, DAY = 1440 * MINUTE, SESSION = 30 * DAY;
-// session.link: 0 is a session, 1 a link, 2 a session from the company account, 3 the key of someone's own Claude. Number 2 ends after 12 hours however much it is used, so whoever leaves the company is out.
+// session.link: 0 is a session, 1 a link, 2 a session from the company account, 3 the key for someone's own AI tool. Number 2 ends after 12 hours however much it is used, so whoever leaves the company is out.
 const COMPANY = DAY / 2;
 const hash = token => createHash('sha256').update(String(token)).digest('hex');
 const token = (user, link, lasts) => {
@@ -120,8 +120,8 @@ const spent = id => one('SELECT ifnull(sum(cost), 0) n FROM spent WHERE month=? 
 // Whose limit for this month is used up, if any. A wish the AI is working on is finished, so the last one can go a little over it.
 const broke = me => { const { app: whole, person: each } = setting('limits') ?? {}; return whole != null && spent() >= whole * 1e6 ? 'app' : each != null && spent(me.id) >= each * 1e6 ? 'person' : null; };
 
-// The Claude of a person, on their own computer and with their own subscription: user.own is 1 when an owner allows it, and 2 when the person has switched it on.
-// Their wishes then wait for it and never go to the one of the app. It is asked over a connection it opens itself and learns nothing but the texts the AI gets.
+// The AI tool of a person, such as Claude Code or Codex, on their own computer and with their own subscription: user.own is 1 when an owner allows it, and 2 when the person has switched it on.
+// Their wishes then wait for it and never go to the AI of the app. It is asked over a connection it opens itself and learns nothing but the texts the AI gets.
 const helpers = new Map(); // person: { seen, job, give }
 const helper = id => helpers.get(id) ?? helpers.set(id, { seen: 0 }).get(id);
 const here = id => Date.now() - helper(id).seen < 60000;
@@ -129,7 +129,7 @@ const askOwn = id => text => new Promise((done, fail) => { const h = helper(id);
 async function work(u, { id, answer, error }, res) {
   const h = helper(u.id), job = h.job;
   h.seen = Date.now();
-  if (job && id === job.id) { h.job = null; if (typeof answer === 'string') job.done(answer); else job.fail(new Refused(`Claude on your computer could not do this: ${String(error).slice(0, 300)}`)); }
+  if (job && id === job.id) { h.job = null; if (typeof answer === 'string') job.done(answer); else job.fail(new Refused(`The AI on your computer could not do this: ${String(error).slice(0, 300)}`)); }
   h.give?.();
   if (!h.job) await new Promise(done => { const t = setTimeout(done, 20000); h.give = () => { clearTimeout(t); done(); }; res.on('close', h.give); });
   h.give = null;
@@ -158,13 +158,13 @@ const calls = { ok: 0, failed: 0, last: null }; // to the AI, since this process
 
 // One round with the AI. Everything it needs is in the row, so a restart of the server simply runs it again.
 async function build(id) {
-  const v = version(id), ownClaude = user(v.user).own === 2 && askOwn(v.user), base = app(v.parent), draft = JSON.parse(v.app);
+  const v = version(id), ownAi = user(v.user).own === 2 && askOwn(v.user), base = app(v.parent), draft = JSON.parse(v.app);
   const settle = (state, note) => run('UPDATE version SET state=?, note=? WHERE id=?', state, note, id);
   // While the AI was busy, the person may have undone what this builds on, or the owner may have declined it.
   const obsolete = () => { const now = version(id); return now.state !== 'building' || now.started !== v.started; };
-  run('UPDATE version SET own=? WHERE id=?', ownClaude || v.own ? 1 : null, id);
+  run('UPDATE version SET own=? WHERE id=?', ownAi || v.own ? 1 : null, id);
   try {
-    const answer = await think({ mine: ownClaude, app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
+    const answer = await think({ mine: ownAi, app: draft, previous: v.source && app(v.source), wishes: line(v.parent).reverse().map(x => x.request).filter(Boolean),
       taken: taken(base, models(v.parent, v.user).theirs), request: v.request, problems: JSON.parse(v.problems), sources,
       paid: cost => run('INSERT INTO spent VALUES(?,?,?,?)', month(), id, v.user, cost) });
     calls.ok++; calls.last = Date.now();
@@ -504,7 +504,7 @@ const owners = {
     if (JSON.stringify(clean).length > 20000) throw new Refused('These are too many groups.');
     set('groups', clean);
   },
-  // Whoever may use their own Claude sees the wishes the app was made from, and could send another answer than it gave. So this is for people an owner trusts with that.
+  // Whoever may use their own AI tool sees the wishes the app was made from, and could send another answer than it gave. So this is for people an owner trusts with that.
   allowOwn(me, { user: id, allowed }) {
     const u = someone(id);
     if (!!u.own === !!allowed) return;
@@ -553,7 +553,7 @@ async function refresh(s) {
 
 const file = name => readFileSync(new URL('web/' + name, import.meta.url), 'utf8');
 const FRAME = file('frame.js');
-const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/my-claude.mjs': ['text/javascript', file('my-claude.mjs')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
+const FILES = { '/': ['text/html', file('shell.html')], '/shell.js': ['text/javascript', file('shell.js')], '/my-ai.mjs': ['text/javascript', file('my-ai.mjs')], '/shell.css': ['text/css', await styles(file('shell.html') + file('shell.js'), file('shell.css'))] };
 const SHELL = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 // Code written by the AI gets a screen and nothing else. It cannot reach any server, this one included, nor see who is signed in.
 // The two scripts are named by their hashes: with a nonce, import() inside them could fetch from anywhere, because it passes the nonce on.
@@ -673,7 +673,7 @@ const server = createServer(async (req, res) => {
       await flush();
       return send(200, 'text/csv', value);
     }
-    if (path === '/my-claude' && req.method === 'POST') {
+    if ((path === '/my-ai' || path === '/my-claude') && req.method === 'POST') {
       const u = byKey(req);
       if (!u) return reply(401, { error: 'This key does not work any more.' });
       const job = await work(u, await body(req), res);

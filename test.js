@@ -542,26 +542,44 @@ describe('the server', { concurrency: 4 }, () => {
     assert.equal((await anna.settled()).queued, 0, 'it goes on by itself');
   });
 
-  test('lets people use the Claude on their own computer, if an owner allows it', async t => {
-    const w = await world(t, undefined, { AI_PRICE: '1000000,0,0,1000000' }), anna = await w.person('Anna'), dir = folder(t, { 'bin/claude': `#!/usr/bin/env node
-let all = ''; process.stdin.on('data', d => { all += d; }).on('end', () => { const fs = require('fs'), system = fs.readFileSync(process.argv[process.argv.indexOf('--system-prompt-file') + 1], 'utf8');
-  if (process.env.ANTHROPIC_API_KEY || process.env.AS_YOU_WISH_KEY) return console.log('{"is_error":true,"result":"has a key"}');
-  console.log(JSON.stringify(all.includes('bad wish') ? { is_error: true, result: 'limit reached' } : { result: system.slice(system.lastIndexOf('<note>')) })); });` });
-    chmodSync(join(dir, 'bin/claude'), 0o755);
+  test('lets people use the AI tool on their own computer, if an owner allows it', async t => {
+    const w = await world(t, undefined, { AI_PRICE: '1000000,0,0,1000000' }), anna = await w.person('Anna');
+    // Stand-ins that answer like the real tools. They have the key of nobody, and find what they need only where the real ones look for it.
+    const ask = read => `#!/usr/bin/env node
+let all = ''; process.stdin.on('data', d => { all += d; }).on('end', () => { const fs = require('fs'), e = process.env, arg = n => process.argv[process.argv.indexOf(n) + 1], tail = s => s.slice(s.lastIndexOf('<note>')).split('\\n\\nAnswer exactly')[0];
+  if (e.ANTHROPIC_API_KEY || e.OPENAI_API_KEY && process.argv[2] === 'exec' || e.AS_YOU_WISH_KEY) { console.error('has a key'); process.exit(1); }
+  ${read} });`;
+    const fail = `if (all.includes('bad wish\\n</request>')) { console.error('\\x1b[31mlimit reached'); process.exit(1); }`;
+    const dir = folder(t, {
+      'bin/claude': ask(`console.log(JSON.stringify(all.includes('bad wish\\n</request>') ? { is_error: true, result: 'limit reached' } : { result: tail(fs.readFileSync(arg('--system-prompt-file'), 'utf8')) }));`),
+      'bin/codex': ask(`${fail} console.log('noise'); fs.writeFileSync(arg('--output-last-message'), tail(fs.readFileSync('system.md', 'utf8')));`),
+      'bin/opencode': ask(`${fail} const c = JSON.parse(e.OPENCODE_CONFIG_CONTENT), a = c.agent[arg('--agent')]; if (a.permission['*'] !== 'deny' || c.permission['*'] !== 'deny') process.exit(2); console.log(tail(fs.readFileSync(a.prompt.slice(6, -1), 'utf8')));`),
+      'bin/copilot': ask(`${fail} if (!process.argv.includes('--available-tools=') || arg('--model') !== 'some-model') process.exit(2); console.log(tail(all));`),
+    });
+    for (const tool of ['claude', 'codex', 'opencode', 'copilot']) chmodSync(join(dir, 'bin', tool), 0o755);
     await assert.rejects(anna.call('own', { on: true }), /owner has to allow/);
     await assert.rejects(anna.call('allowOwn', { user: anna.id, allowed: true }), /Only an owner/);
     await w.owner.call('allowOwn', { user: anna.id, allowed: true });
     await w.owner.call('limits', { app: 0 });
-    const { key } = await anna.call('own', { on: true }), poll = (k, sent = {}) => fetch(`${w.url}/my-claude`, { method: 'POST', headers: { authorization: `Bearer ${k}` }, body: JSON.stringify(sent) });
+    const { key } = await anna.call('own', { on: true }), poll = (k, sent = {}) => fetch(`${w.url}/my-ai`, { method: 'POST', headers: { authorization: `Bearer ${k}` }, body: JSON.stringify(sent) });
     assert.equal((await w.post('state', {}, { cookie: `s=${key}` })).status, 401, 'the key is no sign-in');
     assert.equal((await poll(anna.cookie.slice(2))).status, 401, 'and a sign-in is no key');
     await anna.call('ask', { request: 'expenses' });
     assert.deepEqual([(await anna.call('state')).own, (await anna.call('state')).job.state], [{ on: true, here: false }, 'building'], 'it waits');
-    const mine = spawn(process.execPath, ['web/my-claude.mjs', w.url], { cwd: import.meta.dirname, env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, AS_YOU_WISH_KEY: key, ANTHROPIC_API_KEY: 'x' } });
-    t.after(() => mine.kill());
+    const helper = (...tool) => { const p = spawn(process.execPath, ['web/my-ai.mjs', w.url, ...tool], { cwd: import.meta.dirname, env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, AS_YOU_WISH_KEY: key, ...(tool[0] === 'codex' ? { OPENAI_API_KEY: 'x' } : tool[0] ? {} : { ANTHROPIC_API_KEY: 'x' }) } }); t.after(() => p.kill()); return p; };
+    for (const wrong of [['toString'], ['codex', '--yolo'], ['codex', 'a b'], ['codex', 'x;id']]) assert.equal(await new Promise(done => helper(...wrong).on('exit', done)), 1);
+    let mine = helper();
     assert.ok((await anna.settled()).personal);
     await anna.call('ok', { id: (await anna.call('state')).result.id });
-    assert.equal((await anna.ask('bad wish')).result.note, 'Claude on your computer could not do this: limit reached');
+    assert.equal((await anna.ask('bad wish')).result.note, 'The AI on your computer could not do this: limit reached');
+    const told = async request => { for (let r; (r = (await anna.call('state')).result);) await anna.call('ok', { id: r.id }); return (await anna.ask(request)).result; };
+    for (const tool of [['codex'], ['opencode'], ['copilot', 'some-model']]) {
+      await new Promise(done => { mine.on('exit', done); mine.kill(); });
+      mine = helper(...tool);
+      assert.match((await told('bad wish')).note, /on your computer could not do this: limit reached$/, tool[0]);
+      const result = await told('expenses'); // what it answers is there already, so it gets as far as the checks
+      assert.ok(result.state !== 'failed' || /^This did not pass its checks/.test(result.note), `${tool[0]}: ${result.note}`);
+    }
     const { owner } = await w.owner.call('state');
     assert.deepEqual([owner.waiting[0].own, owner.spent.all, w.asked.length], [true, 0, 0], 'the app has asked nobody and paid nothing');
     await w.owner.call('limits', { app: null });

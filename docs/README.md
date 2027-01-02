@@ -77,16 +77,26 @@ Anyone can wish for them, for example “Tell managers about new expenses” or 
 
 An owner sets them under **Manage → Name, colour and logo**, and everyone sees them at once. Buttons and links in the app take the colour too. If it would be hard to read, the nearest one that is not is used, one for light and one for dark mode. The sign-in page stays plain, so that strangers do not learn whose app this is. This is kept in the database, not in Git.
 
-## People with their own Claude subscription
+## People with their own AI subscription
 
-Someone who pays for Claude can use that for their wishes. Nothing then goes through the key of the app, and it costs the app nothing.
+Someone who pays for an AI can use that for their wishes. Nothing then goes through the key of the app, and it costs the app nothing.
 
 1. An owner allows it for that person under **Manage → People**.
-2. The person presses **Use my own Claude** under their name, saves `my-claude.mjs` and runs it with the key that is shown. It needs Node and [Claude Code](https://code.claude.com), signed in with their subscription.
-3. While it runs, it fetches the wishes of this one person and lets `claude -p` answer them, without any tools. When it does not run, the wishes wait, or the person goes back to the Claude of the app.
+2. The person presses **Use my own subscription** under their name, saves `my-ai.mjs` and runs it with the key that is shown. It needs Node and one of these tools, signed in.
+3. While it runs, it fetches the wishes of this one person and lets the tool answer them. When it does not run, the wishes wait, or the person goes back to the AI of the app.
 
-- **The app never sees the sign-in of Claude.** Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) an app to take it in or to send requests through it for others. Here everyone runs the original Claude Code themselves, for their own wishes only. Ask Anthropic if you are not sure that this fits your use.
-- **Allow it only for people you trust.** They can read the wishes the app was made from, and could send another answer than Claude gave. What they send is checked and locked in like every other answer, and an owner sees where it was made before sharing it.
+| Start it with | Tool | Good to know |
+|---|---|---|
+| `node my-ai.mjs https://app.example.com claude` | [Claude Code](https://code.claude.com) | Uses the newest Opus. |
+| `… codex` | [Codex](https://developers.openai.com/codex) | Uses the sign-in with ChatGPT and the usual model of Codex. Your `AGENTS.md` for all projects still applies. |
+| `… opencode` | [OpenCode](https://opencode.ai) | Uses the provider and model you have chosen there. Your `AGENTS.md` for all projects still applies. Keeps the wish in its history. |
+| `… copilot` | [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) | Has instructions of its own that cannot be replaced, only added to. Keeps the wish in its history. |
+
+A model can follow as the last word, such as `codex gpt-5.5`. The instructions for the AI are written for and tried with Claude. Another AI can need more attempts, but its answers pass the same checks.
+
+- **The tool gets only text.** It is started without files, commands, web search or other tools, so a wish can do nothing on the computer. OpenCode and Copilot still start the MCP servers and hooks you have set up, but the AI cannot use them.
+- **The app never sees the sign-in of the tool.** Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) an app to take it in or to send requests through it for others. Here everyone runs the original tool themselves, for their own wishes only. Ask the company behind your tool if you are not sure that this fits your use.
+- **Allow it only for people you trust.** They can read the wishes the app was made from, and could send another answer than the AI gave. What they send is checked and locked in like every other answer, and an owner sees where it was made before sharing it.
 - **The key only opens this.** It reaches no records. It ends when the person signs out or is removed, and with company accounts 12 hours after their last sign-in.
 
 ## Data from other systems

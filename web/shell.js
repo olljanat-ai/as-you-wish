@@ -203,7 +203,7 @@ function news() {
   }
   if (job && stuck?.draft === job.draft) return say(`${named(job)} works with made-up records, but not with yours. The AI never sees yours. May it be told only this? “${stuck.problem}”`,
     button('Tell the AI', () => call('checked', { ...stuck, failures: [stuck.problem] }), true), button('Drop it', () => call('checked', { ...stuck, failures: [], stop: true })));
-  if (job?.state === 'building' && state.own?.on && !state.own.here) return say(`${named(job)} waits for Claude on your computer, which is not connected. Start my-claude.mjs there.`, button('Use the one of the app', () => call('own', { on: false })));
+  if (job?.state === 'building' && state.own?.on && !state.own.here) return say(`${named(job)} waits for the AI on your computer, which is not connected. Start my-ai.mjs there.`, button('Use the one of the app', () => call('own', { on: false })));
   if (job?.state === 'building') {
     say((job.update ? 'Bringing your version up to date with what everyone has.' : `${job.again ? 'Fixing a problem found while trying out' : 'Working on'} ${named(job)}. You can keep using the app.`) + (queued ? ` ${queued} more after this.` : ''));
     $('busy').hidden = false;
@@ -226,11 +226,13 @@ function panel() {
   if (panel.key === key || document.activeElement?.matches('dialog textarea, dialog input:not([type=checkbox]), dialog details input')) return;
   panel.key = key;
   $('title').textContent = o ? 'Manage' : state.me.name;
-  const mine = state.own && el('section', { className: `${CARD} mt-3` }, el('h3', { textContent: 'Your own Claude' }),
-    el('p', { textContent: state.own.on ? (state.own.here ? 'Your wishes go to Claude Code on your computer. It is connected.' : 'Your wishes wait for Claude Code on your computer. It is not connected now.') : 'If you have a Claude subscription, your wishes can go to Claude Code on your own computer instead. This app never sees your sign-in.' }),
-    links.own && [el('p', {}, 'Install Claude Code and sign in there once. Save ', el('a', { href: '/my-claude.mjs', download: 'my-claude.mjs', className: 'underline', textContent: 'my-claude.mjs' }), ', and keep this running where you saved it:'), el('code', { className: 'block rounded-lg bg-soft px-3 py-2 wrap-anywhere', textContent: `node my-claude.mjs ${location.origin}` }),
+  const mine = state.own && el('section', { className: `${CARD} mt-3` }, el('h3', { textContent: 'Your own AI subscription' }),
+    el('p', { textContent: state.own.on ? (state.own.here ? 'Your wishes go to the AI tool on your computer. It is connected.' : 'Your wishes wait for the AI tool on your computer. It is not connected now.') : 'If you pay for Claude, ChatGPT, GitHub Copilot or another AI yourself, your wishes can go to its tool on your own computer instead. This app never sees your sign-in.' }),
+    links.own && [el('label', { className: 'label' }, 'Your tool', el('select', { className: 'field', onchange: e => { const { value } = e.target; e.target.blur(); links.tool = value; panel.key = null; panel(); } },
+        ...Object.entries({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot CLI' }).map(([value, textContent]) => el('option', { value, textContent, selected: links.tool === value })))),
+      el('p', {}, 'Install it with Node and sign in there once. Save ', el('a', { href: '/my-ai.mjs', download: 'my-ai.mjs', className: 'underline', textContent: 'my-ai.mjs' }), ', and keep this running where you saved it:'), el('code', { className: 'block rounded-lg bg-soft px-3 py-2 wrap-anywhere', textContent: `node my-ai.mjs ${location.origin} ${links.tool ?? 'claude'}` }),
       el('label', { className: 'label' }, 'It asks for this key, which is shown only now. Keep it to yourself.', el('input', { readOnly: true, className: 'field', value: links.own, onfocus: e => e.target.select() }))],
-    el('div', { className: ROW }, button(state.own.on ? 'Get a new key' : 'Use my own Claude', async () => { links.own = (await call('own', { on: true })).key; }, !state.own.on), state.own.on && button('Use the one of the app again', async () => { await call('own', { on: false }); delete links.own; })));
+    el('div', { className: ROW }, button(state.own.on ? 'Get a new key' : 'Use my own subscription', async () => { links.own = (await call('own', { on: true })).key; }, !state.own.on), state.own.on && button('Use the AI of the app again', async () => { await call('own', { on: false }); delete links.own; })));
   const support = n => `${n} ${n === 1 ? 'other supports' : 'others support'} this`;
   const wishes = [...(state.others.length ? [el('h2', { textContent: 'What others wish for' })] : []), ...state.others.map(w => el('article', { className: CARD }, el('h3', { textContent: `${w.name} wishes` }), el('blockquote', { textContent: w.request }),
       el('div', { className: ROW }, button(w.mine ? 'Do not support it any more' : 'Support', () => call('support', { version: w.version, on: !w.mine }), !w.mine), w.ready && button('Try it with test data', async () => { await testData('member', w.version, w.name); $('panel').close(); }), el('span', { className: 'text-dim', textContent: `Supporters: ${w.supporters}` })))),
@@ -252,7 +254,7 @@ function panel() {
       el('p', { className: 'text-dim', textContent: `The AI says: ${w.note}${w.cost ? ` It cost ${dollars(w.cost)}.` : ''}` }),
       w.ready ? [el('h4', { textContent: 'What changes in what is kept and who may do what' }), access.length ? el('ul', {}, access) : el('p', { textContent: 'Nothing.' }),
         w.early.length > 0 && el('p', { textContent: `Something is stored under these new names already, and it may have been put there under other rules: ${w.early.join(', ')}. Try it on a copy to see it.` }),
-        more('What changes in what is checked', changes(w, isCheck)), w.own && el('p', { className: 'text-warn', textContent: `This was made by Claude on ${w.user === state.me.id ? 'your' : 'their'} own computer. The app cannot see whether anyone has changed its answer.` })]
+        more('What changes in what is checked', changes(w, isCheck)), w.own && el('p', { className: 'text-warn', textContent: `This was made by an AI on ${w.user === state.me.id ? 'your' : 'their'} own computer. The app cannot see whether anyone has changed its answer.` })]
         : el('p', { textContent: `The version everyone has is newer. This is brought up to date when ${w.name} has the app open.` }),
       el('div', { className: ROW }, w.ready && [button('Try it on a copy', () => tryOut(w)), button('Share with everyone', () => share(w.version), true)], button('Decline', () => call('decline', { user: w.user }))));
   };
@@ -260,7 +262,7 @@ function panel() {
     el('input', { className: 'field w-auto flex-1 basis-40', value: p.name, maxLength: 60, ariaLabel: `Name of ${p.name}`, onchange: e => attempt(() => call('rename', { user: p.id, name: e.target.value })) }),
     o.roles.map(r => el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', disabled: !!o.groups?.[r]?.length, checked: p.roles.includes(r),
       onchange: e => attempt(() => call('roles', { user: p.id, roles: e.target.checked ? [...p.roles, r] : p.roles.filter(x => x !== r) })).then(() => { panel.key = null; }) }), r))),
-    el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', checked: p.own, onchange: e => attempt(() => call('allowOwn', { user: p.id, allowed: e.target.checked })).then(() => { panel.key = null; }) }), 'may use their own Claude. They can then read all wishes, and could change what Claude answers'),
+    el('label', { className: LABEL }, el('input', { type: 'checkbox', className: 'size-4 accent-key', checked: p.own, onchange: e => attempt(() => call('allowOwn', { user: p.id, allowed: e.target.checked })).then(() => { panel.key = null; }) }), 'may use their own AI subscription. They can then read all wishes, and could change what the AI answers'),
     el('div', { className: ROW }, !state.sso && button('New sign-in link', async () => { links[p.id] = `${location.origin}/#join=${(await call('link', { user: p.id })).link}`; }),
       p.id !== state.me.id && [button('Sign out', () => call('signout', { user: p.id })), button('Remove', () => confirm(`Remove ${p.name}? What they have added stays.`) && call('dismiss', { user: p.id }))]),
     links[p.id] && el('label', { className: LABEL }, 'It works once, within a week. Send it only to them.', el('input', { readOnly: true, className: 'field', value: links[p.id], ariaLabel: `Sign-in link for ${p.name}`, onfocus: e => e.target.select() })));
